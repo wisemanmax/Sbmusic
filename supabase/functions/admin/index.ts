@@ -248,10 +248,22 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "list_subs") {
-      const { data, error } = await admin.from("subscribers")
-        .select("id,email,phone,created_at").order("created_at", { ascending: false }).limit(5000);
-      if (error) return json({ error: error.message }, 400, cors);
-      return json({ ok: true, subs: data ?? [] }, 200, cors);
+      // The API hands back at most 1,000 rows per request whatever limit is asked for, so read
+      // the list in pages. Keyed on id, not an offset: a sign-up landing mid-read can't shift
+      // the pages and repeat or skip someone.
+      const PAGE = 1000, MAX_SUBS = 100000;
+      const subs: { id: number; email: string | null; phone: string | null; created_at: string }[] = [];
+      let before: number | null = null;
+      while (subs.length < MAX_SUBS) {
+        let q = admin.from("subscribers").select("id,email,phone,created_at").order("id", { ascending: false }).limit(PAGE);
+        if (before !== null) q = q.lt("id", before);
+        const { data, error } = await q;
+        if (error) return json({ error: error.message }, 400, cors);
+        if (!data?.length) break;
+        subs.push(...data);
+        before = data[data.length - 1].id;
+      }
+      return json({ ok: true, subs }, 200, cors);
     }
 
     if (action === "analytics") {

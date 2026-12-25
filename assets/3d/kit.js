@@ -67,6 +67,12 @@ export function additive(m) {
   m.blending = THREE.NormalBlending;
   m.premultipliedAlpha = true;
   m.transparent = true; m.depthWrite = false;
+  if (m.isSpriteMaterial) {
+    /* three's sprite shader is the one that never multiplies colour by alpha, so a "soft" sprite
+       came out as a hard-edged solid disc — add the step its mesh shaders already have */
+    m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n#include <premultiplied_alpha_fragment>'); };
+    m.customProgramCacheKey = () => 'sbsprite';
+  }
   return m;
 }
 

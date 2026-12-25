@@ -62,6 +62,7 @@
   function lsGet(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
   function ssGet(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }
+  function ssDel(k) { try { sessionStorage.removeItem(k); } catch (_) {} }
   function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }
   function rid() {
     try { return crypto.randomUUID(); }
@@ -90,8 +91,17 @@
   function grant() { enabled = true; if (!window.__sbStarted) start(); else ensureVisitor(); }
   function deny() {
     enabled = false; queue.length = 0;
-    try { localStorage.removeItem('sb_vid'); } catch (_) {}   // no identifier once declined
+    // no identifier — nor anything derived from one — once declined
+    try { localStorage.removeItem('sb_vid'); localStorage.removeItem('sb_sid_t'); } catch (_) {}
+    ['sb_sid', 'sb_utm', 'sb_ref_done'].forEach(ssDel);
   }
+  /* the choice made in one tab applies to every open tab */
+  addEventListener('storage', function (e) {
+    if (e.key !== CONSENT_KEY) return;
+    if (e.newValue === 'granted') { removeBanner(); grant(); }
+    else if (e.newValue === 'denied') { removeBanner(); deny(); }
+    else deny();
+  });
   /* the anonymous visitor id — minted on first accept, dropped on decline, re-minted on re-accept */
   var visitorId = null, isNewVisitor = false;
   function ensureVisitor() {
@@ -186,7 +196,10 @@
       var now = Date.now();
       var id = ssGet('sb_sid');
       var last = parseInt(lsGet('sb_sid_t') || '0', 10);
-      if (!id || !last || (now - last) > SESSION_GAP) { id = rid(); ssSet('sb_sid', id); }
+      if (!id || !last || (now - last) > SESSION_GAP) {
+        if (id) { ssDel('sb_utm'); ssDel('sb_ref_done'); }   // a new session doesn't inherit the last one's campaign
+        id = rid(); ssSet('sb_sid', id);
+      }
       // refresh the last-activity stamp at most every 15s — sessionId() runs on EVERY
       // recorded event, and a synchronous localStorage write per click/scroll-milestone
       // is main-thread work the 30-minute session gap doesn't need.
@@ -208,9 +221,10 @@
     }
     var PAGE = pageKey();
     function refHost() {
-      try { return document.referrer ? new URL(document.referrer).host : ''; }
+      try { var h = document.referrer ? new URL(document.referrer).host : ''; return h === location.host ? '' : h; }
       catch (_) { return ''; }
     }
+    sessionId();   // settle the session first: an expired one clears the stored campaign + referrer flags
     // attribute a referrer only on the entry hit of a session (GA-style)
     var firstHit = !ssGet('sb_ref_done');
     ssSet('sb_ref_done', '1');
@@ -244,7 +258,7 @@
       // device class: prefer the client-hint mobile flag, fall back to the UA
       var device = 'desktop';
       if (uaData && typeof uaData.mobile === 'boolean') {
-        device = uaData.mobile ? 'mobile' : 'desktop';
+        device = uaData.mobile ? 'mobile' : /Android/i.test(ua) ? 'tablet' : 'desktop';   // an Android tablet reports mobile:false
       } else if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) {
         device = 'tablet';
       } else if (/Mobi|iPhone|iPod|Android.*Mobile|Windows Phone/i.test(ua)) {
@@ -401,15 +415,18 @@
       var a = document.getElementById('audio');
       if (!a) { addEventListener('DOMContentLoaded', bindListen, { once: true }); return; }
       if (a.__sbListen) return; a.__sbListen = 1;
-      var MS = [25, 50, 75, 95], hit = {};
+      var MS = [25, 50, 75, 95], hit = {}, heard = 0, lastT = 0;
       function title() {
         try { return ((window.SBPlayer && window.SBPlayer.title()) || '').slice(0, 80); }
         catch (_) { return ''; }
       }
-      a.addEventListener('loadstart', function () { hit = {}; });
+      a.addEventListener('loadstart', function () { hit = {}; heard = 0; lastT = 0; });
       a.addEventListener('timeupdate', function () {
         if (!a.duration || !isFinite(a.duration)) return;
-        var pct = (a.currentTime / a.duration) * 100;
+        // time actually played, not where the playhead is: dragging to the end isn't a listen
+        var step = a.currentTime - lastT; lastT = a.currentTime;
+        if (step > 0 && step < 3) heard += step;
+        var pct = (heard / a.duration) * 100;
         for (var i = 0; i < MS.length; i++) {
           if (pct >= MS[i] && !hit[MS[i]]) {
             hit[MS[i]] = 1;

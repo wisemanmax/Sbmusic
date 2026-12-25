@@ -23,10 +23,13 @@
 }
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--ink);font-family:var(--ui);font-weight:400;overflow-x:hidden;-webkit-font-smoothing:antialiased;cursor:none}
+body{background:var(--bg);color:var(--ink);font-family:var(--ui);font-weight:400;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+/* only hide the native pointer once app.js is running and drawing the replacement ring —
+   if the script fails to load, the visitor must not be left with no cursor at all */
+html.sb-js body{cursor:none}
 input,textarea,select,[contenteditable]{cursor:text}
 #sb-consent{cursor:auto}#sb-consent a,#sb-consent button{cursor:pointer}
-@media(hover:none){body{cursor:auto}}
+@media(hover:none){html.sb-js body{cursor:auto}}
 img{display:block;width:100%}
 a{color:inherit;text-decoration:none}
 ::selection{background:var(--slime);color:#08120a}
@@ -53,8 +56,9 @@ a{color:inherit;text-decoration:none}
 /* CURSOR + EMBERS */
 /* z-index sits ABOVE the modal/popup (11200) + loader so the custom ring stays visible while
    the native pointer is hidden — otherwise the cursor "disappears" the moment you hover a popup. */
-.cursor{position:fixed;top:0;left:0;width:26px;height:26px;border:2px solid var(--slime);border-radius:50%;pointer-events:none;z-index:12001;transform:translate(-50%,-50%);box-shadow:0 0 12px var(--slime),inset 0 0 8px rgba(141,255,43,.4);transition:width .15s,height .15s,border-color .15s}
+.cursor{position:fixed;top:0;left:0;width:26px;height:26px;border:2px solid var(--slime);border-radius:50%;pointer-events:none;z-index:12001;transform:translate(-50%,-50%);box-shadow:0 0 12px var(--slime),inset 0 0 8px rgba(141,255,43,.4);transition:width .15s,height .15s,border-color .15s,opacity .15s}
 .cursor::after{content:"";position:absolute;inset:0;margin:auto;width:3px;height:3px;border-radius:50%;background:var(--blood);box-shadow:0 0 8px var(--blood)}
+.cursor.off{opacity:0}   /* pointer left the window or is over an embed, where we can't track it */
 .cursor.big{width:54px;height:54px;border-color:var(--slime2);box-shadow:0 0 22px var(--slime)}
 #trail{position:fixed;inset:0;z-index:9996;pointer-events:none}
 @media(hover:none){.cursor,#trail{display:none}}
@@ -126,11 +130,13 @@ nav.scrolled{background:rgba(8,5,4,.8);backdrop-filter:blur(12px);border-bottom:
 .sticker.s3{bottom:19%;left:10%;color:var(--alien2);border-color:var(--alien);transform:rotate(6deg);animation-delay:-2.5s;background:rgba(155,60,255,.08)}
 .sticker.s4{bottom:23%;right:9%;color:var(--ink);border-color:#fff;transform:rotate(-11deg);animation-delay:-1s;background:rgba(255,255,255,.05)}
 @keyframes bob{0%,100%{transform:translateY(0) rotate(var(--r,0))}50%{transform:translateY(-12px) rotate(var(--r,0))}}
-.scrollcue{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);z-index:3;font-weight:600;font-size:11px;letter-spacing:3px;color:var(--soft);text-transform:uppercase;animation:bob 2s ease-in-out infinite}
+.scrollcue{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);z-index:3;font-weight:600;font-size:11px;letter-spacing:3px;color:var(--soft);text-transform:uppercase;white-space:nowrap;animation:cue 2s ease-in-out infinite}
+/* its own keyframes: `bob` animates transform, which wiped out the translateX(-50%) centring */
+@keyframes cue{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,-10px)}}
 
 /* MARQUEE + DRIP */
 .marquee{position:relative;z-index:4;overflow:hidden;background:var(--slime);border-top:2px solid #000}
-.marquee .track{display:flex;white-space:nowrap;animation:scroll 22s linear infinite}
+.marquee .track{display:flex;width:max-content;white-space:nowrap;animation:scroll var(--mq-t,22s) linear infinite}
 .marquee span{font-family:var(--disp);font-size:28px;color:#08120a;padding:9px 22px;text-shadow:1px 1px 0 rgba(255,255,255,.25)}
 @keyframes scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 .drip{height:30px;position:relative;z-index:4;margin-top:-1px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='30' viewBox='0 0 140 30'%3E%3Cpath fill='%238dff2b' d='M0 0 H140 V7 Q132 7 130 16 Q128 27 126 16 Q124 7 104 7 Q86 7 84 18 Q82 30 80 18 Q78 7 56 7 Q40 7 38 13 Q36 23 34 13 Q32 7 14 7 Q6 7 0 8 Z'/%3E%3C/svg%3E") repeat-x;background-size:140px 30px;filter:drop-shadow(0 4px 6px rgba(141,255,43,.3))}
@@ -241,7 +247,12 @@ section{padding:clamp(60px,9vw,116px) clamp(18px,5vw,56px);position:relative;z-i
 .joinrow-col input,.joinrow-col button{width:100%;flex:none;min-width:0}
 .joinrow-col button{padding:13px 22px}
 .joinnote{font-family:var(--mono);font-size:11px;letter-spacing:.5px;color:var(--muted);margin-top:8px;text-align:center}
-.joinnote.bad{color:var(--blood)}
+.joinnote.bad{color:var(--blood2)}   /* --blood on the dark panel was under AA at this size */
+.joinconsent{display:flex;align-items:flex-start;gap:10px;margin-top:10px;padding:4px 0;font-size:12px;line-height:1.45;text-align:left;color:var(--soft);cursor:pointer}
+.joinconsent input{margin-top:1px;flex:none;width:18px;height:18px}
+.joinrow input[aria-invalid=true]{border-color:var(--blood)}
+.joinrow button:disabled{opacity:.6;cursor:progress}
+.mcta[hidden]{display:none}
 
 /* PLAYER */
 .playerwin{max-width:640px;margin:0 auto 30px;overflow:hidden;border:1px solid rgba(255,255,255,.18);box-shadow:0 20px 50px rgba(0,0,0,.6),0 0 40px rgba(141,255,43,.12);background:linear-gradient(180deg,#120d0a,#0a0706)}
@@ -287,7 +298,7 @@ section{padding:clamp(60px,9vw,116px) clamp(18px,5vw,56px);position:relative;z-i
   .pweq{height:96px}
   .pwbtns{flex-wrap:wrap;gap:8px}
   .pwvol{margin-left:0;flex:1 1 100%;width:100%}
-  .trk{padding:12px 12px}
+  .tmain{padding-left:12px}
 }
 
 /* TRACKLIST */
@@ -296,10 +307,14 @@ section{padding:clamp(60px,9vw,116px) clamp(18px,5vw,56px);position:relative;z-i
 .tlhead h3{font-family:var(--disp);font-size:24px}.tlhead h3 em{color:var(--slime);font-style:normal}
 .tlsub{font-family:var(--mono);font-size:10.5px;letter-spacing:1px;color:var(--muted);text-transform:uppercase}.tlsub b{color:var(--alien)}
 .tracklist{list-style:none;margin:0;padding:0;border:1px solid rgba(255,255,255,.12);background:rgba(12,9,7,.45)}
-.trk{display:flex;align-items:center;gap:12px;padding:11px 14px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.06);transition:background .16s,box-shadow .16s;position:relative}
+.trk{display:flex;align-items:stretch;border-bottom:1px solid rgba(255,255,255,.06);transition:background .16s,box-shadow .16s;position:relative}
 .trk:last-child{border-bottom:0}
 .trk:hover{background:rgba(141,255,43,.07)}
-.trk:focus-visible{outline:none;box-shadow:inset 3px 0 0 var(--slime);background:rgba(141,255,43,.07)}
+.tmain{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:12px 4px 12px 14px;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.tmain:focus-visible{outline:none;box-shadow:inset 3px 0 0 var(--slime);background:rgba(141,255,43,.07)}
+.tfav{flex:none;width:46px;background:none;border:0;color:var(--muted);font-size:17px;line-height:1;cursor:pointer;transition:color .15s,transform .15s}
+.tfav:hover{color:var(--ink);transform:scale(1.15)}.tfav[aria-pressed=true]{color:var(--blood)}
+.trk.heard .tdur::before{content:"✓ ";color:var(--slime)}
 .tnum{font-family:var(--mono);font-size:12px;color:var(--muted);width:22px;flex:none;text-align:center}
 .tname{font-family:var(--ui);font-weight:600;font-size:15px;color:var(--ink);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tdur{font-family:var(--mono);font-size:11px;color:var(--muted);flex:none}
@@ -529,12 +544,16 @@ body.rage.rfx-glitch:not(.page-quest) #main{animation:rfxglitch 2.8s steps(1) in
 .reveal.in{opacity:1;transform:none}
 .reveal.d1{transition-delay:.08s}.reveal.d2{transition-delay:.16s}.reveal.d3{transition-delay:.24s}.reveal.d4{transition-delay:.32s}
 
+/* COLLAPSED NAV — html.nav-compact is set by fitNav() in app.js on narrow screens AND whenever
+   the links stop fitting on one line (nine links wrapped between 821 and ~945px, and every
+   custom page added in the admin pushes that further out). */
+.navlinks a,.navmenu .btnX{white-space:nowrap}
+.nav-compact .navmenu{display:none}
+.nav-compact .burger{display:flex}
+.nav-compact nav.open .navmenu{display:flex;flex-direction:column;align-items:stretch;position:absolute;top:100%;left:0;right:0;gap:16px;background:rgba(8,5,4,.97);padding:20px 22px;max-height:calc(100svh - 62px);overflow-y:auto;border-bottom:1px solid rgba(141,255,43,.3);box-shadow:0 18px 40px rgba(0,0,0,.5)}
+.nav-compact nav.open .navmenu .navlinks{flex-direction:column;gap:16px;font-size:15px}
+.nav-compact nav.open .navmenu .btnX{align-self:flex-start;margin-top:4px}
 @media(max-width:820px){
-  .navmenu{display:none}
-  .burger{display:flex}
-  nav.open .navmenu{display:flex;flex-direction:column;align-items:stretch;position:absolute;top:100%;left:0;right:0;gap:16px;background:rgba(8,5,4,.97);padding:20px 22px;border-bottom:1px solid rgba(141,255,43,.3);box-shadow:0 18px 40px rgba(0,0,0,.5)}
-  nav.open .navmenu .navlinks{flex-direction:column;gap:16px;font-size:15px}
-  nav.open .navmenu .btnX{align-self:flex-start;margin-top:4px}
   .about{grid-template-columns:1fr}
   .sticker{display:none}
 }
@@ -683,8 +702,8 @@ body.page-connect #connect .inner{width:100%}
 
 /* slime page-wipe between pages */
 /* EXIT panel (the page you're leaving): slides up to cover, then we navigate */
-.wipe{position:fixed;inset:0;z-index:10800;pointer-events:none;transform:translateY(100%);display:flex;align-items:center;justify-content:center;overflow:visible;background:linear-gradient(180deg,var(--slime2),var(--slime) 45%,var(--venom))}
-.wipe.in{transform:translateY(0);transition:transform .45s cubic-bezier(.76,0,.24,1)}
+.wipe{position:fixed;inset:0;z-index:10800;pointer-events:none;transform:translateY(100%);visibility:hidden;display:flex;align-items:center;justify-content:center;overflow:visible;background:linear-gradient(180deg,var(--slime2),var(--slime) 45%,var(--venom))}
+.wipe.in{transform:translateY(0);visibility:visible;transition:transform .45s cubic-bezier(.76,0,.24,1)}
 /* ENTER cover (the page you arrive on): present at first paint via the head script,
    then slides up and away — no flash. */
 html.wipe-armed::before{content:"";position:fixed;inset:0;z-index:10850;pointer-events:none;background:linear-gradient(180deg,var(--slime2),var(--slime) 45%,var(--venom));animation:wipeAway .55s cubic-bezier(.76,0,.24,1) forwards}
@@ -697,7 +716,7 @@ html.wipe-armed::before{content:"";position:fixed;inset:0;z-index:10850;pointer-
 .tilting{transition:none!important;will-change:transform;z-index:2}
 
 /* merch — interactive product grid (uses the .prod / .sizes styles above) */
-#merch .msub{text-align:center;max-width:52ch;margin:-18px auto 28px;color:var(--soft);font-weight:300;line-height:1.7;font-size:14px}
+#merch .msub{max-width:60ch;margin:-14px 0 28px;color:var(--soft);font-weight:300;line-height:1.7;font-size:14px}
 #merch .pgrid{max-width:1000px;margin:0 auto}
 #merch .merch-cta{text-align:center;margin-top:32px}
 .prod{cursor:pointer}
@@ -804,33 +823,6 @@ html.wipe-armed::before{content:"";position:fixed;inset:0;z-index:10850;pointer-
 .pt-join{margin-top:30px}
 @media(max-width:600px){.pt-social .sl-btn{flex-basis:120px}}
 
-/* ===== SLIME THE GAME — mobile chrome =====
-   On phones the quest page hands its bottom thumb-zone to the fixed control deck
-   (defined in quest.html). So here we give the NOW-PLAYING bar its own zone, docked
-   just above that deck, and tuck away the floating help / back-to-top buttons so they
-   can never collide with the DASH / RAGE / JUMP cluster. The footer is padded clear of
-   both. Scoped to body.page-quest, so desktop and every other page are untouched. */
-@media(max-width:760px){
-  /* The quest engine publishes --q-deckh (the live control-deck height, safe-area included)
-     on :root, so the NOW-PLAYING bar docks as a slim strip RIGHT above the deck — flush, no
-     floating in a void — and the footer/toasts clear both. Falls back to 250px pre-mount. */
-  body.page-quest .musicbar{
-    left:50%; right:auto; top:auto;
-    bottom:calc(var(--q-deckh,250px) + 6px);
-    transform:translateX(-50%);
-    max-width:calc(100vw - 24px); z-index:1950;
-    padding:6px 8px; background:rgba(8,12,8,.85);
-  }
-  body.page-quest .musicbar.open .minfo{ max-width:150px; } /* keep the title, lose the clutter */
-  body.page-quest .musicbar #prevbtn,
-  body.page-quest .musicbar #nextbtn{ display:none; }
-  body.page-quest .totop,
-  body.page-quest .helpbtn{ display:none; }
-  /* keep the footer + toasts above the fixed console deck and the docked player */
-  body.page-quest footer{ padding-bottom:calc(var(--q-deckh,250px) + 70px); }
-  body.page-quest #toasts{ bottom:calc(var(--q-deckh,250px) + 60px); }
-}
-
 /* ===================== 2026 VISUAL POLISH =====================
    Site-wide finish pass: tinted scrollbars, hover sheens, live
    progress knobs, staggered mobile menu, focus glows, heading
@@ -871,9 +863,14 @@ section[id],[id="top"]{scroll-margin-top:84px}
 .pwprog i,.srprog i{position:relative;border-radius:4px}
 .pwprog i::after,.srprog i::after{content:"";position:absolute;right:-2px;top:50%;width:11px;height:11px;border-radius:50%;background:#fff;transform:translateY(-50%);box-shadow:0 0 10px var(--slime),0 0 3px #fff}
 
+/* the bars are 8px tall — give fingers a real target without changing the look */
+.pwprog,.srprog{position:relative;touch-action:pan-y}
+.pwprog::before,.srprog::before{content:"";position:absolute;left:0;right:0;top:-14px;bottom:-14px}
+.pwprog.scrubbing i::after,.srprog.scrubbing i::after{width:16px;height:16px;right:-6px}
+
 /* tracklist rows: nudge the title on hover */
 .trk .tname{transition:transform .18s ease}
-.trk:hover .tname,.trk:focus-visible .tname{transform:translateX(4px)}
+.trk:hover .tname,.tmain:focus-visible .tname{transform:translateX(4px)}
 
 /* marquee: hover to read it */
 .marquee:hover .track{animation-play-state:paused}
@@ -905,20 +902,18 @@ section[id],[id="top"]{scroll-margin-top:84px}
 .modal .box{border-top:2px solid var(--slime)}
 
 /* mobile menu: drop in with a stagger instead of popping */
-@media(max-width:820px){
-  nav.open .navmenu{animation:menuDrop .26s cubic-bezier(.2,.8,.2,1)}
-  nav.open .navlinks a{opacity:0;transform:translateX(-10px);animation:menuLink .3s ease forwards}
-  nav.open .navlinks a:nth-child(1){animation-delay:.02s}
-  nav.open .navlinks a:nth-child(2){animation-delay:.05s}
-  nav.open .navlinks a:nth-child(3){animation-delay:.08s}
-  nav.open .navlinks a:nth-child(4){animation-delay:.11s}
-  nav.open .navlinks a:nth-child(5){animation-delay:.14s}
-  nav.open .navlinks a:nth-child(6){animation-delay:.17s}
-  nav.open .navlinks a:nth-child(7){animation-delay:.2s}
-  nav.open .navlinks a:nth-child(8){animation-delay:.23s}
-  nav.open .navlinks a:nth-child(9){animation-delay:.26s}
-  nav.open .navlinks a:nth-child(10){animation-delay:.29s}
-}
+.nav-compact nav.open .navmenu{animation:menuDrop .26s cubic-bezier(.2,.8,.2,1)}
+.nav-compact nav.open .navlinks a{opacity:0;transform:translateX(-10px);animation:menuLink .3s ease forwards}
+.nav-compact nav.open .navlinks a:nth-child(1){animation-delay:.02s}
+.nav-compact nav.open .navlinks a:nth-child(2){animation-delay:.05s}
+.nav-compact nav.open .navlinks a:nth-child(3){animation-delay:.08s}
+.nav-compact nav.open .navlinks a:nth-child(4){animation-delay:.11s}
+.nav-compact nav.open .navlinks a:nth-child(5){animation-delay:.14s}
+.nav-compact nav.open .navlinks a:nth-child(6){animation-delay:.17s}
+.nav-compact nav.open .navlinks a:nth-child(7){animation-delay:.2s}
+.nav-compact nav.open .navlinks a:nth-child(8){animation-delay:.23s}
+.nav-compact nav.open .navlinks a:nth-child(9){animation-delay:.26s}
+.nav-compact nav.open .navlinks a:nth-child(10){animation-delay:.29s}
 @keyframes menuDrop{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 @keyframes menuLink{to{opacity:1;transform:none}}
 
@@ -941,8 +936,8 @@ section[id],[id="top"]{scroll-margin-top:84px}
    - "?" only lists keyboard shortcuts — useless without a keyboard
    - tap targets up to ~44px */
 @media(max-width:640px){
-  body:not(.page-quest) .musicbar{max-width:calc(100vw - 88px)}
-  body:not(.page-quest) .musicbar.open .minfo{max-width:calc(100vw - 260px)}
+  body .musicbar{max-width:calc(100vw - 88px)}
+  body .musicbar.open .minfo{max-width:calc(100vw - 260px)}
   .minfo .stitle{overflow:hidden;text-overflow:ellipsis}
 }
 @media(hover:none) and (pointer:coarse){
@@ -958,6 +953,14 @@ section[id],[id="top"]{scroll-margin-top:84px}
    when a scene isn't mounted (lite / old browser / ?no3d) the 2D site is untouched. */
 /* home hero — the glossy SB mark sits between the 2D ember layer and the title */
 .hero3d{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:2}
+/* the title block covers most of the mark — let taps through it, but not through its buttons */
+.hero.has-3d .heroinner{pointer-events:none}
+.hero.has-3d .heroinner :is(a,button){pointer-events:auto}
+/* the glowing mark runs behind the copy — keep the copy readable on top of it */
+.hero.has-3d h1{text-shadow:0 0 26px rgba(6,4,3,.85),0 3px 0 rgba(6,4,3,.55)}
+.hero.has-3d .sub{display:table;margin-left:auto;margin-right:auto;padding:7px 14px;background:rgba(6,4,3,.72)}
+.hero.has-3d .bigbtn:not(:hover){background:rgba(8,6,4,.88)}
+.hero.has-3d .counter{background:rgba(6,4,3,.8)}
 .hero.has-3d .sbmono{display:none}                 /* the 3D mark replaces the small SVG one (and takes over its tap-to-splash) */
 /* the lab — 3D slime pool replaces the 2D frequency canvas */
 .viz3d{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1}
@@ -992,3 +995,75 @@ section[id],[id="top"]{scroll-margin-top:84px}
 .arbtn{margin:14px 0 2px}
 .arnote{font-family:var(--mono);font-size:11px;line-height:1.5;color:var(--muted);margin-top:12px;letter-spacing:.5px}
 @media(prefers-reduced-motion:reduce){.vrecbtn.on{animation:none}}
+
+/* ===================== LAYOUT FINISH ===================== */
+/* centred kickers carried their red dash on the left only, so the label sat visibly right of
+   centre — mirror it */
+.pagehead .kicker::after,.contact .kicker::after,.lctabox .kicker::after,.pt-wrap .kicker::after,
+.sl-meta .kicker::after,.sb-centered .kicker::after,.sb-full .kicker::after{content:"";width:26px;height:2px;background:var(--blood)}
+.joinrow button{min-height:46px}
+/* now-playing bar: hairline of song progress along its top edge */
+.musicbar .mbprog{position:absolute;left:0;right:0;top:-1px;height:2px;overflow:hidden;pointer-events:none}
+.musicbar .mbprog i{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:0 50%;background:linear-gradient(90deg,var(--slime),var(--alien));box-shadow:0 0 8px var(--slime)}
+@media(max-width:640px){
+  .scrollcue{bottom:86px}                                   /* clear of the player bar */
+  footer{padding-bottom:104px}        /* the last lines aren't hidden under it */
+  #join .joinrow{flex-direction:column}
+  #join .joinrow input,#join .joinrow button{width:100%;flex:none}
+}
+@media(max-height:620px){.scrollcue{display:none}}
+#main:focus{outline:none}            /* focus lands here after a page change; it isn't a control */
+html.modal-open{overflow:hidden;scrollbar-gutter:stable}
+.modal,.modal .box{overscroll-behavior:contain}
+
+/* ===================== PLAYER EXTRAS ===================== */
+.pwextra{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+.pwextra button,.pwextra a,#tlfavs{font-family:var(--ui);font-weight:600;font-size:11px;letter-spacing:1px;text-transform:uppercase;padding:8px 11px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.03);color:var(--soft);cursor:pointer;transition:.15s}
+.pwextra button:hover,.pwextra a:hover,#tlfavs:hover{border-color:var(--slime);color:var(--slime)}
+.pwextra .on,#tlfavs.on{border-color:var(--slime);color:var(--slime);background:rgba(141,255,43,.12)}
+#pwfav.on{border-color:var(--blood);color:var(--blood2);background:rgba(255,31,46,.1)}
+.tapebar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+.tapeprog{flex:1;min-width:180px;display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;color:var(--soft)}
+.tapeprog[hidden],#tlfavs[hidden]{display:none}
+.tapeprog div{flex:1;max-width:220px;height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.tapeprog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blood),var(--alien),var(--slime));transition:width .6s}
+
+/* ===================== MERCH ART ===================== */
+.prod .part{background:radial-gradient(circle at 50% 42%,color-mix(in srgb,var(--pc,#8dff2b) 20%,#140e0a),#0a0706 72%)}
+.prod .part svg.part-art{width:82%;height:82%;animation:none;filter:drop-shadow(0 14px 18px rgba(0,0,0,.6));transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.prod:hover .part svg.part-art{transform:translateY(-5px) scale(1.05) rotate(-1.5deg)}
+.prod .part-art path,.part-art path{stroke:none;stroke-width:0}
+.part-art .fab{fill:#17120f;stroke:rgba(255,255,255,.2)!important;stroke-width:1.6!important;stroke-linejoin:round}
+.part-art .cuff{fill:#1f1814}
+.part-art .hole{fill:#050302;stroke:rgba(255,255,255,.14)!important;stroke-width:1.4!important}
+.part-art .hole.hot{stroke:var(--pc)!important;stroke-width:2!important}
+.part-art .ln{fill:none!important;stroke:rgba(255,255,255,.16)!important;stroke-width:1.5!important}
+.part-art .mk{fill:none!important;stroke:var(--pc)!important;stroke-width:7!important;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px var(--pc))}
+.part-art .chain{fill:none!important;stroke:#dbe9f2!important;stroke-width:7!important;stroke-dasharray:7 4;filter:drop-shadow(0 0 4px rgba(191,234,255,.5))}
+.part-art .ring{fill:none;stroke:#dbe9f2;stroke-width:3.5}.part-art .spark{fill:#fff!important}
+.part-art .stk{fill:#120d0a;stroke:#f2efe9!important;stroke-width:4!important}.part-art .stk.drip{fill:var(--slime);stroke:#f2efe9!important}
+.part-art text{font-family:var(--disp);font-size:36px;fill:var(--alien2)}.part-art text.sm{font-size:24px;fill:#08120a}
+.m3d.flat{display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 42%,color-mix(in srgb,var(--pc) 18%,#140e0a),#070504 74%)}
+.m3d.flat svg{position:static;width:70%;height:88%;margin:0;filter:drop-shadow(0 14px 18px rgba(0,0,0,.6))}
+#merch .pgrid{grid-template-columns:repeat(3,1fr)}
+.mgrid{grid-template-columns:repeat(auto-fill,minmax(188px,1fr))}
+@media(max-width:760px){
+  #merch .pgrid,.mgrid{grid-template-columns:repeat(2,1fr);gap:10px}
+  .prod .pmeta{padding:11px}.prod .pmeta .pt{font-size:15px}
+}
+
+/* ===================== HOME — press play ===================== */
+.playgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;align-items:stretch}
+#hometracks{display:flex;flex-direction:column}#hometracks .trk{flex:1;min-height:56px}
+.portals{display:grid;gap:12px}
+.portal{position:relative;display:grid;align-content:center;gap:3px;padding:18px 150px 18px 20px;overflow:hidden;border:1px solid color-mix(in srgb,var(--pc) 38%,transparent);background:linear-gradient(100deg,rgba(12,9,7,.82) 35%,color-mix(in srgb,var(--pc) 20%,rgba(12,9,7,.82)))}
+.portal.in{transition:transform .25s,border-color .25s,box-shadow .25s}
+.portal:hover,.portal:focus-visible{border-color:var(--pc);box-shadow:0 14px 34px rgba(0,0,0,.45),0 0 26px color-mix(in srgb,var(--pc) 28%,transparent);transform:translateY(-3px)}
+.portal .pk{font-weight:700;font-size:11px;letter-spacing:3px;text-transform:uppercase;color:color-mix(in srgb,var(--pc) 72%,#fff)}
+.portal b{font-family:var(--disp);font-weight:400;font-size:28px;line-height:1.05}
+.portal .pd{font-weight:300;font-size:14px;line-height:1.55;color:var(--soft)}
+.portal .pgo{margin-top:5px;font-weight:600;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--ink)}
+.portal .pg{position:absolute;right:14px;top:50%;width:124px;transform:translateY(-50%);fill:none;stroke:var(--pc);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;opacity:.75;filter:drop-shadow(0 0 7px var(--pc));transition:transform .35s,opacity .3s}
+.portal:hover .pg{opacity:1;transform:translateY(-50%) scale(1.08)}
+@media(max-width:900px){.playgrid{grid-template-columns:1fr}}
+@media(max-width:520px){.portal{padding-right:20px}.portal .pg{width:88px;top:34px;right:10px;opacity:.5}}

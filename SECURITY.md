@@ -135,8 +135,11 @@ The schema + RLS are now committed under [`supabase/`](supabase/) (`config.toml`
 **RLS — verified against the live project (good):**
 
 - `site_content` — anon `SELECT` only (`USING true`); writes via the edge function.
-- `subscribers` — anon `INSERT` only, **no `SELECT`** → the list is **not** publicly
-  readable. The insert is now constrained to a plausible email (was `WITH CHECK (true)`).
+- `subscribers` — written only through `subscribe(email, phone)`, which gives the same empty
+  answer whether or not the address was already there, so the public key can neither read
+  the list nor test whether someone is on it. The old direct `INSERT` route stays open until
+  `20261225120500_close_direct_subscriber_inserts` is applied, **after** the site calling
+  `subscribe()` is live.
 - `admin_config` — RLS on, **no policies** → unreachable by the anon key (service role
   only). The remaining `rls_enabled_no_policy` advisory on it is INFO and intentional.
 - storage bucket `media` — public read by URL; **public listing disabled** (was a WARN).
@@ -160,16 +163,12 @@ supabase functions deploy admin --no-verify-jwt
 
 ---
 
-## 4. Subscriber phone-merge  (review #6, backend half)
+## 4. Subscriber phone-merge  (open)
 
-`sbSubscribe` does a plain `INSERT` and treats a duplicate (HTTP 409) as "already
-subscribed". A visitor who joins with email only and later adds a phone therefore won't get
-the phone saved (the second submit just 409s). Anon is (correctly) INSERT-only on
-`subscribers` with **no SELECT** policy, so the client **cannot** upsert — an
-`ON CONFLICT` upsert would need the proposed row to be visible and gets rejected by RLS
-(see §5). Do the email→phone merge **inside the `admin` edge function** (service role),
-keyed on `email`, when capturing sign-ups. The client already sends `phone: null` when
-absent, so a later email-only submit won't clobber a stored phone.
+A visitor who joins with an email and later adds a phone doesn't get the phone saved:
+`subscribe()` keeps the first row for an address and ignores the rest. That is deliberate.
+Nothing proves the second submit came from the same person, so merging would let anyone
+attach a phone number to someone else's entry. Doing it safely needs a confirmation email.
 
 ---
 
@@ -185,3 +184,4 @@ queued each one under `localStorage.sb_pending` forever, so **nothing reached th
 Adding the unique index alone did not help — the `ON CONFLICT` path itself is what RLS
 rejects. Fix: the client now does a plain `INSERT` (passes the INSERT `WITH CHECK` policy)
 and relies on the `unique(email)` index to dedupe, treating the resulting 409 as success.
+(Since replaced by the `subscribe()` function, see §3: the 409 revealed who was on the list.)

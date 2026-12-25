@@ -63,7 +63,8 @@ export async function create(host, S, data) {
     const now = performance.now(), dx = e.clientX - dragX; dragX = e.clientX;
     const dy = dx * 0.012; turn.rotation.y += dy; vel = dy / Math.max(0.008, (now - lastT) / 1000); lastT = now;
   };
-  const onUp = (e) => { dragX = null; try { canvas.releasePointerCapture(e.pointerId); } catch (_) {} };
+  const onUp = (e) => { if (dragX != null && performance.now() - lastT > 80) vel = 0;   // held still before letting go: no fling
+    dragX = null; try { canvas.releasePointerCapture(e.pointerId); } catch (_) {} };
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);

@@ -30,7 +30,7 @@ const SB_DEFAULTS = {
     apple: 'https://music.apple.com/us/artist/slime-by/1542729349',
     youtube: 'https://youtube.com/@slimeby_',
     presaveUrl: 'https://open.spotify.com/artist/70LnkJjJc5yq650kELO09A',
-    dropDate: '2026-07-04T00:00:00-04:00',   // explicit offset: every visitor counts to the same instant
+    dropDate: '',   // no date announced → the card reads "dropping soon". Set one in the admin (stored with its UTC offset)
     /* The card only claims "OUT NOW" when this is flipped on. A date sliding past on its own
        never marks a track as released — see tickCountdown() in assets/app.js. */
     released: false,
@@ -83,9 +83,8 @@ const SB_DEFAULTS = {
     ],
   },
   videos: [
-    { t: 'Man Of My Word', s: 'official video', img: 'assets/sb-portrait.jpg', id: '' },
-    { t: 'My Time', s: 'visualizer', img: 'assets/my-time-cover.jpg', id: '' },
-    { t: 'Slime Szn', s: 'teaser · SB', img: 'assets/slime-by.jpg', id: '' },
+    { t: 'Save Her', s: 'official video', img: '', id: 'SVmQRN8HLL4' },
+    { t: "I'm In Yo City", s: 'official video', img: '', id: 'oVx5zeu6DeM' },
   ],
   merch: {
     kicker: 'slime shop',
@@ -516,37 +515,26 @@ async function sbAdmin(auth, action, payload) {
 }
 window.sbAdmin = sbAdmin;
 
-/* capture a sign-up in the `subscribers` table (anon insert is allowed by RLS).
+/* add a sign-up to the list through the database's subscribe() function.
    Returns true on success; callers should keep their local fallback regardless. */
 async function sbSubscribe(email, phone) {
-  // Normalize the address so it matches the unique(email) index that dedupes sign-ups
-  // (see migration 20260608120000). Without normalization "A@x.com" and "a@x.com" would
-  // both slip past the case-insensitive dedupe we promise.
+  // normalised here and again in the database, which keeps one row per address
   email = email ? String(email).trim().toLowerCase() : null;
   try {
-    // Plain INSERT — deliberately NOT an upsert. The previous ?on_conflict=email +
-    // resolution=ignore-duplicates made PostgREST emit `INSERT ... ON CONFLICT DO NOTHING`,
-    // whose speculative-insert path requires the proposed row to be visible to the caller.
-    // But the `anon` role has no SELECT policy on `subscribers` (by design — the list can't be
-    // read with the public key), so Postgres rejected every sign-up with 42501 "new row
-    // violates row-level security policy". The form then silently queued each one under
-    // sb_pending and nothing ever reached the table. A plain insert passes the INSERT WITH
-    // CHECK policy fine; the unique(email) index still dedupes (see the 409 handling below).
-    const r = await fetch(SB_CFG.url + '/rest/v1/subscribers', {
+    // Goes through subscribe() rather than inserting into the table: the function answers the
+    // same way whether or not the address was already on the list, so the public key can't be
+    // used to test who has signed up (see migration 20261225063550).
+    const r = await fetch(SB_CFG.url + '/rest/v1/rpc/subscribe', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         apikey: SB_CFG.key,
         Authorization: 'Bearer ' + SB_CFG.key,
-        Prefer: 'return=minimal',
       },
-      body: JSON.stringify({ email: email || null, phone: phone || null }),
+      body: JSON.stringify({ p_email: email || null, p_phone: phone || null }),
     });
-    // 409 = the unique(email) index rejected a duplicate, i.e. this address is already on the
-    // list. From the visitor's perspective that's a success, so treat it as one and don't
-    // re-queue it. Any other non-2xx means the row didn't land — surface it instead of
-    // silently queueing offline forever.
-    if (r.ok || r.status === 409) return true;
+    if (r.ok) return true;
+    // the row didn't land — say so instead of silently queueing offline forever
     try { console.warn('[sb] subscribe failed', r.status, await r.text()); } catch (_) {}
     return false;
   } catch (_) {

@@ -74,7 +74,7 @@
         <button class="bigbtn bBlood" onclick="document.getElementById('drop').scrollIntoView({behavior:'smooth'})">✦ the drop</button>
         <button class="bigbtn bAlien" onclick="enterRage()">☠ rage mode</button>
       </div>
-      <div class="counter">slime in the building: <b id="vcount">000690</b></div>
+      <div class="counter">first time in the pit · <b id="vcount">welcome ☠</b></div>
     </div>
     <div class="scrollcue">scroll ↓ the snake follows</div>
   </header>
@@ -114,6 +114,26 @@
     </div>
   </section>
 
+  <!-- PRESS PLAY — pick a song right here + the parts of the site you can play with -->
+  <section id="play">
+    <div class="reveal"><span class="kicker">♫ press play</span></div>
+    <div class="shead reveal"><h2>run the <em>tape</em></h2><a class="link" href="music.html">full tracklist →</a></div>
+    <div class="playgrid">
+      <ol class="tracklist reveal" id="hometracks"></ol>
+      <div class="portals">
+        <a class="portal reveal" href="lab.html" style="--pc:#9b3cff">
+          <svg class="pg" viewBox="0 0 120 60" aria-hidden="true"><path d="M2 30h8l4-14 6 30 6-40 7 50 7-44 6 34 6-24 5 14 5-6h8c6 0 6-9 12-9s6 18 12 18 6-9 12-9h12"/></svg>
+          <span class="pk">the lab</span><b>slow it down</b><span class="pd">bend any song live — slowed, reverb, nightcore — then record a clip for your story.</span><span class="pgo">open the lab →</span></a>
+        <a class="portal reveal d1" href="quest.html" style="--pc:#8dff2b">
+          <svg class="pg" viewBox="0 0 120 60" aria-hidden="true"><path d="M50 26L14 58M70 26l36 32M57 26L45 58M63 26l12 32M36 38h48M24 49h72M60 14m-11 0a11 11 0 1 0 22 0a11 11 0 1 0-22 0M60 14m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0"/></svg>
+          <span class="pk">the game</span><b>venom run</b><span class="pd">every song is a level. steer a snake down a road built from the beat, then take the king’s crown.</span><span class="pgo" id="portalBest">play now →</span></a>
+        <a class="portal reveal d2" href="world.html" style="--pc:#ff1f2e">
+          <svg class="pg" viewBox="0 0 120 60" aria-hidden="true"><path d="M60 30m-10 0a10 10 0 1 0 20 0a10 10 0 1 0-20 0M8 30c0-14 104-14 104 0s-104 14-104 0M20 21a4 4 0 1 0 .1 0M96 38a4 4 0 1 0 .1 0M78 17a3 3 0 1 0 .1 0"/></svg>
+          <span class="pk">sb world</span><b>five powers</b><span class="pd">the sound, the slime, the snake, the motion, the pressure. step into the lore.</span><span class="pgo">enter the world →</span></a>
+      </div>
+    </div>
+  </section>
+
   <!-- LANDING INTRO / BIO -->
   <section id="lintro">
     <div class="lintro">
@@ -147,8 +167,8 @@
         <input id="lemail" type="email" autocomplete="email" inputmode="email" placeholder="your@email.com" aria-label="your email">
         <button type="button" onclick="signbook({email:'lemail',note:'lnote',consent:'lconsent'})">join ☠</button>
       </div>
-      <label class="joinconsent" for="lconsent" style="display:flex;align-items:flex-start;gap:8px;margin-top:10px;font-size:12px;line-height:1.45;text-align:left;opacity:.85;cursor:pointer">
-        <input type="checkbox" id="lconsent" style="margin-top:2px;flex:none">
+      <label class="joinconsent" for="lconsent">
+        <input type="checkbox" id="lconsent">
         <span>i agree to get email updates from Slime By. unsubscribe anytime — we never sell your info.</span>
       </label>
       <div class="joinnote" id="lnote">first access to drops, merch &amp; shows · <a href="connect.html" style="color:var(--slime)">add SMS alerts →</a></div>

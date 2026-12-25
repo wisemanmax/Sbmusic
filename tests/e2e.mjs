@@ -1,43 +1,11 @@
 /* ============================================================
    SLIME BY — end-to-end smoke + security suite
-   No test runner / config: a tiny static server + Playwright.
+   No test runner / config: a tiny static server + Playwright (tests/harness.mjs).
    Run with:  npm run test:e2e
    ============================================================ */
-import http from 'http';
-import { readFile } from 'fs/promises';
-import { extname, join, normalize, dirname } from 'path';
-import { fileURLToPath } from 'url';
-import { chromium } from 'playwright';
+import { base, browser, ctx, check, group, run } from './harness.mjs';
 
-const ROOT = normalize(join(dirname(fileURLToPath(import.meta.url)), '..'));
-const MIME = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.mp3':'audio/mpeg', '.jpg':'image/jpeg', '.png':'image/png', '.svg':'image/svg+xml', '.json':'application/json', '.woff2':'font/woff2', '.webmanifest':'application/manifest+json' };
-
-const server = http.createServer(async (req, res) => {
-  try {
-    let p = decodeURIComponent(req.url.split('?')[0].split('#')[0]);
-    if (p === '/') p = '/index.html';
-    const file = normalize(join(ROOT, p));
-    if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end('no'); }
-    res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream' });
-    res.end(await readFile(file));
-  } catch { res.writeHead(404); res.end('404'); }
-});
-await new Promise(r => server.listen(0, r));
-const base = `http://127.0.0.1:${server.address().port}`;
-
-const results = [];
-const check = (name, ok, extra='') => { results.push({ name, ok: !!ok }); console.log((ok?'  ✅':'  ❌'), name, ok?'':('— '+extra)); };
-const group = (n) => console.log('\n• ' + n);
-
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
-// Hermetic: every page in this context gets "nothing published" from the CMS and a black-holed
-// analytics endpoint, so CI never depends on (or writes to) the live Supabase project and
-// the assertions below run against the built-in defaults, not whatever was last published.
-const ctx = await browser.newContext();
-await ctx.route('**/rest/v1/site_content**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
-await ctx.route('**/rest/v1/analytics_events**', r => r.fulfill({ status: 201, body: '' }));
-
-try {
+await run(async () => {
   // ---------------------------------------------------------------
   group('sanitization + XSS');
   {
@@ -222,11 +190,11 @@ try {
     const errs = []; page.on('pageerror', e => errs.push(e.message));
     // Intercept the sign-up POST so the test never depends on (or pollutes) the real
     // Supabase backend. `mode` lets each sub-test pick the response sbSubscribe should see.
-    let mode = 'offline';
-    await page.route('**/rest/v1/subscribers**', route => {
+    let mode = 'offline', direct = 0;
+    page.on('request', r => { if (/\/rest\/v1\/subscribers/.test(r.url())) direct++; });
+    await page.route('**/rest/v1/rpc/subscribe', route => {
       if (mode === 'offline') return route.abort();            // network failure → fetch throws
-      if (mode === 'ok') return route.fulfill({ status: 201, body: '' });
-      if (mode === 'dup') return route.fulfill({ status: 409, body: '' });
+      if (mode === 'ok') return route.fulfill({ status: 204, body: '' });   // new or already listed: the database answers the same
       return route.fulfill({ status: 500, body: 'err' });
     });
     await page.goto(base + '/connect.html', { waitUntil: 'load' });
@@ -252,17 +220,18 @@ try {
     await page.click('#join button');
     await page.waitForTimeout(1500);
     const ok = await page.evaluate(() => ({ pending: JSON.parse(localStorage.getItem('sb_pending')||'null'), note: joinnote.textContent }));
-    check('success (201) → not queued, queue flushed', (!ok.pending || ok.pending.length===0) && /you in/i.test(ok.note));
+    check('success → not queued, queue flushed', (!ok.pending || ok.pending.length===0) && /you in/i.test(ok.note));
 
-    // A duplicate (409) means the address is already subscribed — treated as success, not re-queued.
-    mode = 'dup';
+    // Joining again with the same address reads exactly like the first time — nothing tells a
+    // stranger it was already there — and nothing is queued.
     await page.check('#gconsent');
-    await page.fill('#gemail', 'fan3@example.com');
+    await page.fill('#gemail', 'fan2@example.com');
     await page.click('#join button');
     await page.waitForTimeout(800);
     const dup = await page.evaluate(() => ({ pending: JSON.parse(localStorage.getItem('sb_pending')||'null'), note: joinnote.textContent }));
-    check('duplicate (409) → treated as success, not queued', (!dup.pending || dup.pending.length===0) && /you in/i.test(dup.note));
+    check('same address again → same answer, not queued', (!dup.pending || dup.pending.length===0) && /you in/i.test(dup.note));
 
+    check('sign-ups never touch the table directly', direct === 0, 'direct=' + direct);
     check('connect: no JS errors', errs.length === 0, errs.join(' | '));
     await page.close();
   }
@@ -347,8 +316,10 @@ try {
     check('playlist: My Time catalog + Man Of My Word loaded in order', has.count > 1 && has.first === 'My Time' && has.last === 'Man Of My Word' && has.rows >= has.count, 'count='+has.count+' rows='+has.rows);
     const r = await page.evaluate(async () => {
       loadTrack(0, true);
-      await new Promise(s => setTimeout(s, 250));
+      // wait until the track can really be seeked — setting currentTime before that only raced the load
+      for (let i = 0; i < 50 && !(audio.readyState >= 2 && audio.currentTime > 0); i++) await new Promise(s => setTimeout(s, 100));
       audio.currentTime = 5;
+      await new Promise(s => audio.addEventListener('seeked', s, { once: true }));
       bgPrev();   // >3s in → restart the current song, don't change track
       await new Promise(s => setTimeout(s, 150));
       return { mode: bgMode, t: audio.currentTime, idx: trackIdx };
@@ -469,10 +440,10 @@ try {
   group('join popup: explicit opt-in required (same gate as the page forms)');
   {
     const page = await ctx.newPage();
-    await page.route('**/rest/v1/subscribers**', r => r.fulfill({ status: 201, body: '' }));
+    await page.route('**/rest/v1/rpc/subscribe', r => r.fulfill({ status: 204, body: '' }));
     await page.goto(base + '/index.html', { waitUntil: 'load' });
     await page.waitForTimeout(600);
-    await page.evaluate(() => openJoinPopup());
+    await page.evaluate(() => { localStorage.removeItem('sb_joined'); openJoinPopup(); });   // the flag is shared with the join-form test above
     await page.waitForSelector('#jpGo', { timeout: 3000 });
     await page.fill('#jpEmail', 'fan@example.com');
     await page.click('#jpGo');
@@ -536,12 +507,88 @@ try {
     check('3d: AR model files are present', missing.length === 0, missing.join(', '));
     await p3.close();
   }
-} finally {
-  await browser.close();
-  server.close();
-}
 
-const failed = results.filter(r => !r.ok);
-console.log(`\n==== ${results.length - failed.length}/${results.length} checks passed ====`);
-if (failed.length) { console.log('FAILED:', failed.map(f=>f.name).join('; ')); process.exit(1); }
-process.exit(0);
+  // ---------------------------------------------------------------
+  group('layout: marquee always fills the screen, nav collapses before it wraps');
+  {
+    const page = await ctx.newPage();
+    for (const w of [821, 900, 1366, 2560]) {
+      await page.setViewportSize({ width: w, height: 800 });
+      await page.goto(base + '/index.html', { waitUntil: 'load' });
+      await page.waitForTimeout(400);
+      const r = await page.evaluate(() => {
+        const t = document.querySelector('.marquee > *'), nav = document.querySelector('nav');
+        return { half: t ? t.scrollWidth / 2 : 0, w: innerWidth, navH: nav.getBoundingClientRect().height, over: document.documentElement.scrollWidth - innerWidth };
+      });
+      check(`layout @${w}: marquee half covers the viewport, one-line nav, no sideways scroll`, r.half >= r.w && r.navH < 90 && r.over <= 0, JSON.stringify(r));
+    }
+    await page.close();
+  }
+
+  // ---------------------------------------------------------------
+  group('player extras: saved tracks, song links, home tracklist');
+  {
+    const page = await ctx.newPage();
+    const errs = []; page.on('pageerror', e => errs.push(e.message));
+    await page.goto(base + '/music.html?song=nighttime', { waitUntil: 'load' });
+    await page.waitForTimeout(600);
+    check('song link: ?song= cues that track without autoplaying', await page.evaluate(() => curTrack().title === 'NightTime' && audio.paused), await page.evaluate(() => curTrack().title));
+    await page.evaluate(() => { localStorage.removeItem('sb_fav'); document.querySelectorAll('#tracklist .tfav')[2].click(); });
+    const fav = await page.evaluate(() => ({ stored: JSON.parse(localStorage.getItem('sb_fav') || '[]').length, pressed: document.querySelectorAll('#tracklist .tfav')[2].getAttribute('aria-pressed'), paused: audio.paused }));
+    check('saving a track stores it and does not start playback', fav.stored === 1 && fav.pressed === 'true' && fav.paused, JSON.stringify(fav));
+    await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(500);
+    check('saved tracks survive a reload', await page.evaluate(() => document.querySelectorAll('#tracklist .tfav')[2].getAttribute('aria-pressed') === 'true'));
+    await page.evaluate(() => localStorage.removeItem('sb_fav'));
+    await page.goto(base + '/index.html', { waitUntil: 'load' }); await page.waitForTimeout(500);
+    const home = await page.evaluate(() => { const l = document.querySelectorAll('#hometracks .trk'); l[1].querySelector('.tmain').click(); return { n: l.length, t: curTrack().title, want: LOCAL_TRACKS[1].title }; });
+    check('home: the short tracklist plays the track you tap', home.n === 6 && home.t === home.want, JSON.stringify(home));
+    check('home: links to the lab, the game and sb world', await page.evaluate(() => ['lab.html', 'quest.html', 'world.html'].every(h => document.querySelector('#play a[href="' + h + '"]'))));
+    check('player extras: no page errors', errs.length === 0, errs.join(' | '));
+    await page.close();
+  }
+
+  // ---------------------------------------------------------------
+  group('router: back returns to where you were');
+  {
+    const page = await ctx.newPage();
+    await page.goto(base + '/index.html', { waitUntil: 'load' }); await page.waitForTimeout(500);
+    await page.evaluate(() => window.scrollTo({ top: 1200, behavior: 'instant' })); await page.waitForTimeout(400);
+    await page.evaluate(() => sbNavigate('shows.html', true)); await page.waitForTimeout(1200);
+    check('a new page opens at the top', await page.evaluate(() => /shows/.test(location.pathname) && scrollY < 50));
+    await page.goBack(); await page.waitForTimeout(1200);
+    const y = await page.evaluate(() => scrollY);
+    check('back restores the scroll position', Math.abs(y - 1200) < 120, 'y=' + y);
+    await page.close();
+  }
+
+  // ---------------------------------------------------------------
+  group('admin: publishing never loses work');
+  {
+    const ac = await browser.newContext({ viewport: { width: 1300, height: 800 } });
+    let live = {}, saves = 0;
+    const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    await ac.route('**/rest/v1/**', r => r.fulfill({ status: 200, headers: H, contentType: 'application/json', body: JSON.stringify([{ data: live }]) }));
+    await ac.route('**/functions/v1/**', async r => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: H });
+      const j = JSON.parse(r.request().postData() || '{}');
+      if (j.action === 'save') { await new Promise(x => setTimeout(x, 500)); live = j.payload; saves++; }
+      return r.fulfill({ status: 200, headers: H, contentType: 'application/json', body: JSON.stringify({ ok: true, token: 't' }) });
+    });
+    const page = await ac.newPage(); const asked = [];
+    page.on('dialog', d => { asked.push(d.message()); d.dismiss().catch(() => {}); });
+    await page.goto(base + '/admin.html', { waitUntil: 'load' });
+    await page.fill('#pw', 'pw'); await page.click('#loginBtn');
+    await page.waitForSelector('#app', { state: 'visible' });
+    await page.evaluate(() => { model.hero.t1 = 'a'; onChange(); });
+    await page.click('#publishBtn'); await page.waitForTimeout(250);
+    await page.evaluate(() => { model.hero.t1 = 'b'; onChange(); }); await page.waitForTimeout(700);
+    check('admin: edits typed while publishing stay marked unsaved', saves === 1 && await page.evaluate(() => isDirty() && !!localStorage.getItem(DRAFT_KEY)));
+    await page.click('#publishBtn'); await page.waitForTimeout(800);
+    check('admin: publishing again raises no false conflict', saves === 2 && asked.length === 0, JSON.stringify(asked));
+    live = { ...live, elsewhere: 1 };
+    await page.evaluate(() => { model.hero.t1 = 'c'; onChange(); });
+    await page.click('#publishBtn'); await page.waitForTimeout(800);
+    check('admin: warns before overwriting a publish from elsewhere', saves === 2 && asked.length === 1, 'saves=' + saves + ' asked=' + asked.length);
+    await ac.close();
+  }
+});

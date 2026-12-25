@@ -12,7 +12,8 @@
 const W = 720, H = 1280, SECS = 15;
 
 function pickMime() {
-  const c = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4',
+  const c = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2',   // level 3.1 first: 3.0 tops out below 720×1280
+    'video/mp4;codecs=avc1,mp4a', 'video/mp4',
     'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   for (const m of c) { try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (_) {} }
   return '';
@@ -67,7 +68,7 @@ export function attachRecorder(section, lab, S) {
   wrap.appendChild(btn);
   wrap.classList.add('has-rec');
 
-  let rec = null, lastUrl = null;
+  let rec = null, lastUrl = null, arming = 0;
   const site = () => S.site();
   const toast = (m) => { try { site().toast(m); } catch (_) {} };
 
@@ -79,7 +80,26 @@ export function attachRecorder(section, lab, S) {
   }
   function stop() { if (rec && rec.mr.state !== 'inactive') { try { rec.mr.stop(); } catch (_) { finish(rec); } } }
 
+  /* The lab fetches + decodes a song before it makes a sound, and says it is "playing" while it
+     does — so pressing record on a fresh visit captured seconds of silence. Wait until the song's
+     clock really moves, then roll. */
+  function arm() {
+    const P = S.player(); if (!P) return;
+    if (P.mode && P.mode() === 'yt') { start(); return; }
+    if (!P.isPlaying()) P.start();
+    const id = ++arming, t0 = performance.now(); let was = P.time();
+    btn.textContent = '… loading the song';
+    (function wait() {
+      if (id !== arming) return;
+      const now = P.time();
+      if (now > was + 0.02) { arming = 0; start(); return; }
+      was = now;
+      if (performance.now() - t0 > 20000) { arming = 0; btn.textContent = '● rec a clip'; toast('the song is still loading — try again in a sec'); return; }
+      setTimeout(wait, 90);
+    })();
+  }
   function start() {
+    btn.textContent = '● rec a clip';
     const P = S.player(); if (!P) return;
     if (P.mode && P.mode() === 'yt') { toast('switch to the site player to record — youtube audio can’t be captured'); return; }
     if (!P.isPlaying()) P.start();
@@ -98,9 +118,11 @@ export function attachRecorder(section, lab, S) {
     rec = r;
     mr.ondataavailable = (e) => { if (e.data && e.data.size) r.chunks.push(e.data); };
     mr.onstop = () => finish(r);
+    mr.onerror = () => { if (!r.done) { r.failed = true; try { mr.stop(); } catch (_) {} finish(r); } };
     g.fillStyle = '#050804'; g.fillRect(0, 0, W, H);
     lab.startRecord(W, H, (src) => { g.drawImage(src, 0, 0, W, H); g.drawImage(ov, 0, 0); });
-    mr.start(250);
+    window.SB_REC = true;   // app.js: hold the FPS governor + the join popup while this runs
+    try { mr.start(250); } catch (_) { r.failed = true; finish(r); return; }
     r.timer = setInterval(tick, 200); tick();
     section.classList.add('recording'); btn.classList.add('on');
     btn.setAttribute('aria-pressed', 'true');
@@ -115,7 +137,9 @@ export function attachRecorder(section, lab, S) {
     section.classList.remove('recording'); btn.classList.remove('on');
     btn.textContent = '● rec a clip'; btn.removeAttribute('aria-pressed');
     if (rec === r) rec = null;
-    if (r.aborted || !r.chunks.length) return;
+    window.SB_REC = false;
+    if (r.aborted) return;
+    if (r.failed || !r.chunks.length) { toast('the recording didn’t take — give it another go'); return; }
     const type = r.type.split(';')[0] || 'video/webm', ext = /mp4/.test(type) ? 'mp4' : 'webm';
     const blob = new Blob(r.chunks, { type });
     if (lastUrl) URL.revokeObjectURL(lastUrl);
@@ -141,10 +165,14 @@ export function attachRecorder(section, lab, S) {
     if (dl) dl.addEventListener('click', () => { try { site().track('clip_download', { track: r.title }); } catch (_) {} });
   }
 
-  btn.onclick = () => (rec ? stop() : start());
+  btn.onclick = () => { if (rec) stop(); else if (arming) { arming = 0; btn.textContent = '● rec a clip'; } else arm(); };
+  /* a hidden tab stops drawing frames but keeps the sound rolling — end the clip there, with what we have */
+  const onHide = () => { if (document.hidden && rec) stop(); };
+  document.addEventListener('visibilitychange', onHide);
 
   return {
     dispose() {
+      arming = 0; document.removeEventListener('visibilitychange', onHide);
       if (rec) { rec.aborted = true; stop(); finish(rec); }
       btn.remove(); wrap.classList.remove('has-rec');
       if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; }

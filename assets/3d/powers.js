@@ -54,7 +54,7 @@ export function create(upanels, S) {
   const kl = new THREE.PointLight(0xffffff, 30, 20, 2); kl.position.set(0, 4, 5); scene.add(kl);
 
   /* orbs */
-  let orbs = [];
+  let orbs = [], api = null;
   const sphere = new THREE.SphereGeometry(IS_MOBILE ? 0.3 : 0.32, 32, 20);
   function build() {
     for (const o of orbs) { orbit.remove(o.g); o.mat.dispose(); o.spriteMat.dispose(); o.label.remove(); }
@@ -80,6 +80,7 @@ export function create(upanels, S) {
       labels.appendChild(label);
       orbs.push({ g, ball, mat, spriteMat, halo, label, a: (i / list.length) * Math.PI * 2, col, s: 1 });
     });
+    if (api) api.dirty = true;   // reduced motion renders on demand — the new orbs need a frame to be placed
   }
   build();
   const onPowers = () => build();
@@ -90,6 +91,7 @@ export function create(upanels, S) {
   const wv = new THREE.Vector3();
   function enter(i) {
     if (flying || !orbs[i]) return;
+    clearHover();
     const site = S.site();
     try { site.track('power_orbit', { power: orbs[i].label.textContent }); } catch (_) {}
     if (REDUCED) { site.openPower(i); return; }
@@ -122,6 +124,8 @@ export function create(upanels, S) {
   }
   let canvasHover = -1;
   const onMove = (e) => { const i = pick(e); if (i !== canvasHover) { canvasHover = i; canvas.style.cursor = i >= 0 ? 'pointer' : ''; cursorBig(i >= 0); } };
+  function clearHover() { if (canvasHover >= 0) cursorBig(false); canvasHover = -1; canvas.style.cursor = ''; }
+  canvas.addEventListener('pointerleave', clearHover);
   const onClick = (e) => { const i = pick(e); if (i >= 0) enter(i); };
   canvas.addEventListener('pointermove', onMove, { passive: true });
   canvas.addEventListener('click', onClick);
@@ -129,7 +133,7 @@ export function create(upanels, S) {
   let time = 0, W = 1, H = 1, base = 0;
   const pv = new THREE.Vector3(), tcol = new THREE.Color(), CORE = new THREE.Color('#3fb512');
 
-  return {
+  return api = {
     canvas, renderer, sizeEl: stage, watchEl: stage,
     resize(w, h) {
       W = w; H = h;
