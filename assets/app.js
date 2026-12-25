@@ -356,6 +356,9 @@ let labRate=0.80,labRev=0.30,labRoom=0.55;
 const SB_AUDIO_KEY='sb_audio',SB_LAB_KEY='sb_lab';let _seekTo=null,_resumeWanted=false,_hadAudioState=false;
 try{const s=JSON.parse(sessionStorage.getItem(SB_AUDIO_KEY)||'null');if(s){_hadAudioState=true;if(typeof s.vol==='number'){vol=Math.max(0,Math.min(1,s.vol));try{audio.volume=vol;}catch(_){}}if(typeof s.t==='number'&&isFinite(s.t))_seekTo=s.t;_resumeWanted=!!s.playing;if(typeof s.idx==='number')trackIdx=s.idx;}}catch(_){}
 trackIdx=Math.max(0,Math.min(trackIdx|0,LOCAL_TRACKS.length-1));   // keep a restored index in range
+/* arrived on a shared song link (music.html?song=…): that song, from the top — it beats a restored position */
+let _songCued=false;
+try{const w=(new URLSearchParams(location.search).get('song')||'').toLowerCase(),i=w?LOCAL_TRACKS.findIndex(t=>slugOf(t)===w):-1;if(i>=0){if(i!==trackIdx||!_resumeWanted){trackIdx=i;_seekTo=null;}_songCued=true;}}catch(_){}
 try{audio.src=trackUrl(curTrack());}catch(_){}                      // engage the current track (markup has no src now)
 try{const l=JSON.parse(sessionStorage.getItem(SB_LAB_KEY)||'null');if(l){if(typeof l.rate==='number')labRate=l.rate;if(typeof l.rev==='number')labRev=l.rev;if(typeof l.room==='number')labRoom=l.room;}}catch(_){}
 function saveAudioState(){try{sessionStorage.setItem(SB_AUDIO_KEY,JSON.stringify({t:curTime()||0,vol,playing:!localPaused(),idx:trackIdx}));}catch(_){}}
@@ -448,7 +451,7 @@ function labStart(){
   const d=labBuf.duration;if(labPos>=d-0.05||!isFinite(labPos))labPos=0;
   const s=actx.createBufferSource();s.buffer=labBuf;s.playbackRate.value=userRate;labRateNow=userRate;
   s.connect(labGain);
-  s.onended=()=>{if(s._manual||s!==labSrc)return;labSrc=null;labPos=d;labPlaying=false;labTickStop();if(labOn&&bgMode==='local')loadTrack(trackIdx+1,true);};   // a natural end → next song, like the element's 'ended'
+  s.onended=()=>{if(s._manual||s!==labSrc)return;labSrc=null;labPos=d;labPlaying=false;labTickStop();if(labOn&&bgMode==='local')trackEnded();};   // a natural end → next song, like the element's 'ended'
   try{s.start(0,labPos);}catch(_){return;}
   labSrc=s;labLive=true;labPlaying=true;labPos0=labPos;labT0=actx.currentTime;
   syncLabVolume();labTickStart();setUI(true);renderTransport(labPos,d);
@@ -517,7 +520,7 @@ if(pbtn)pbtn.onclick=toggle;if(disc)disc.onclick=toggle;
 /* in the lab the element only holds the position (its play/pause are the engine's business), so its events drive the UI elsewhere only */
 audio.addEventListener('play',()=>{if(bgMode==='local'&&!labOn)setUI(true);});audio.addEventListener('pause',()=>{if(bgMode==='local'&&!labOn)setUI(false);});
 /* the <audio> is no longer loop-attributed: advance the playlist when a track finishes. */
-audio.addEventListener('ended',()=>{if(bgMode==='local'&&!labLive)loadTrack(trackIdx+1,true);});   // the lab's bent copy reports its own end   // a natural end is not a "skip" (bgNext logs one)
+audio.addEventListener('ended',()=>{if(bgMode==='local'&&!labLive)trackEnded();});   // the lab's bent copy reports its own end   // a natural end is not a "skip" (bgNext logs one)
 /* a track that won't load (e.g. a corrupt/empty upload) is skipped so it never stalls the
    queue — guarded so an all-bad list can't spin forever; the guard resets on a good load. */
 let _skipGuard=0;
@@ -573,6 +576,7 @@ function updateNowPlaying(){
   document.querySelectorAll('.trk[data-i]').forEach(r=>{const on=(+r.dataset.i===trackIdx);r.classList.toggle('active',on);r.classList.toggle('playing',on&&playing);});
   const pw=document.querySelector('.playerwin');if(pw)pw.classList.toggle('is-preview',!!t.preview);
   const srw=document.querySelector('.srwrap');if(srw)srw.classList.toggle('is-preview',!!t.preview);
+  syncExtras();
 }
 function loadYTApi(){if(window.YT&&window.YT.Player){initYT();return;}if(_ytApiLoading)return;_ytApiLoading=true;const prev=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=function(){try{if(prev)prev();}catch(_){}initYT();};const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);}
 function initYT(){if(ytPlayer||!BG_PLAYLIST||!document.getElementById('ytbg'))return;try{ytPlayer=new YT.Player('ytbg',{width:'200',height:'120',host:'https://www.youtube-nocookie.com',playerVars:{listType:'playlist',list:BG_PLAYLIST,autoplay:0,controls:0,disablekb:1,fs:0,modestbranding:1,playsinline:1,rel:0,loop:1},events:{onReady:()=>{ytReady=true;try{ytPlayer.setVolume(Math.round(vol*100));}catch(_){}if(ytWantPlay){ytWantPlay=false;ytPlay();}},onStateChange:onYTState}});}catch(_){}}
@@ -590,35 +594,93 @@ function loadTrack(i,autoplay){
   updateBgTitle();saveAudioState();
   if(wantPlay)startAudio();else setUI(false);
 }
-function bgNext(){track('skip',{dir:'next'});loadTrack(trackIdx+1,true);}
+function bgNext(){track('skip',{dir:'next'});goNext();}
 /* prev restarts the current song if you're more than 3s in (the usual transport feel),
    otherwise it steps back a track. */
-function bgPrev(){if(curTime()>3){seekLocal(0);return;}track('skip',{dir:'prev'});loadTrack(trackIdx-1,true);}
+function bgPrev(){if(curTime()>3){seekLocal(0);return;}track('skip',{dir:'prev'});
+  if((_shuffle||_favOnly)&&_hist.length){loadTrack(_hist.pop(),true);return;}
+  const p=pool(),b=p.filter(i=>i<trackIdx).pop();loadTrack(b==null?p[p.length-1]:b,true);}
 {const pv=document.getElementById('prevbtn'),nx=document.getElementById('nextbtn');if(pv)pv.onclick=bgPrev;if(nx)nx.onclick=bgNext;}
 /* ── TRACK LISTS ──
    The live playlist renders as a selectable list (music.html tracklist + the lab's "load a
    track" picker). Selecting a row loads + plays that song — keeping the page's audio character
    (normal on the music page, slowed + reverb in the lab) — and surfaces its store links via
    updateNowPlaying(). The preview cut is flagged so it reads as the next-album teaser. */
-function trackRowHTML(t,i){return `<li class="trk${t.preview?' preview':''}" data-i="${i}" role="button" tabindex="0" aria-label="play ${esc(t.title)}">`+
+function trackRowHTML(t,i){const fav=isFav(t);return `<li class="trk${t.preview?' preview':''}" data-i="${i}">`+
+    `<button type="button" class="tmain" aria-label="play ${esc(t.title)}">`+
     `<span class="tnum">${String(i+1).padStart(2,'0')}</span>`+
     `<span class="teq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`+
     `<span class="tname">${esc(t.title)}</span>`+
     (t.preview?'<span class="tbadge">✦ preview</span>':'')+
     `<span class="tdur">${esc(t.dur||'')}</span>`+
-    `<span class="tgo" aria-hidden="true">▶</span>`+
+    `<span class="tgo" aria-hidden="true">▶</span></button>`+
+    `<button type="button" class="tfav" aria-pressed="${fav}" aria-label="save ${esc(t.title)}" title="save">${fav?'♥':'♡'}</button>`+
   `</li>`;}
 function pickTrack(r){if(!r)return;const i=+r.dataset.i;
   if(i===trackIdx&&bgMode==='local'){if(localPaused())startAudio();else pauseLocal();}   // current row → resume / pause
   else loadTrack(i,true);}                                                                            // any other row → load + play
-function wireTrackList(list){
+function wireTrackList(list,only){
   if(!list)return;
-  list.innerHTML=LOCAL_TRACKS.map(trackRowHTML).join('');
-  list.onclick=e=>pickTrack(e.target.closest('.trk'));
-  list.onkeydown=e=>{if(e.key==='Enter'||e.code==='Space'){const r=e.target.closest('.trk');if(r){e.preventDefault();pickTrack(r);}}};
+  list.innerHTML=LOCAL_TRACKS.map((t,i)=>!only||only.includes(i)?trackRowHTML(t,i):'').join('');
+  list.onclick=e=>{const r=e.target.closest('.trk');if(!r)return;if(e.target.closest('.tfav'))toggleFav(LOCAL_TRACKS[+r.dataset.i]);else pickTrack(r);};
   loadTrackDurations();updateNowPlaying();
 }
-function wireTracklist(){wireTrackList(document.getElementById('tracklist'));}   // music.html
+/* ── SAVED TRACKS · SHUFFLE / REPEAT · SHARE · TAPE PROGRESS ──
+   All of it lives in this browser (localStorage) — no account, nothing sent anywhere. Tracks are
+   keyed by title slug, so reordering the catalog never moves someone's saves to another song. */
+function slugOf(t){return t.title.toLowerCase().replace(/\s*\(.*?\)/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
+function lsArr(k){try{const a=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(a)?a:[];}catch(_){return[];}}
+function lsPut(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(_){}}
+function isFav(t){return lsArr('sb_fav').includes(slugOf(t));}
+function favIdx(){const f=lsArr('sb_fav');return LOCAL_TRACKS.map((t,i)=>f.includes(slugOf(t))?i:-1).filter(i=>i>=0);}
+function toggleFav(t){const f=lsArr('sb_fav'),s=slugOf(t),on=!f.includes(s);lsPut('sb_fav',on?f.concat(s):f.filter(x=>x!==s));
+  track('fav',{track:t.title,on});toast(on?'♥ saved — '+t.title:'removed — '+t.title);if(!favIdx().length)_favOnly=false;updateNowPlaying();}
+let _shuffle=false,_repeatOne=false,_favOnly=false,_bag=[],_hist=[];
+/* natural end → repeat this one / next in the pool; shuffle draws from a bag so nothing repeats until all have played */
+function pool(){const f=_favOnly?favIdx():[];return f.length?f:LOCAL_TRACKS.map((_,i)=>i);}
+function nextIdx(){const p=pool();
+  if(_shuffle&&p.length>1){_bag=_bag.filter(i=>p.includes(i)&&i!==trackIdx);if(!_bag.length)_bag=p.filter(i=>i!==trackIdx);return _bag.splice(Math.random()*_bag.length|0,1)[0];}
+  const after=p.find(i=>i>trackIdx);return after==null?p[0]:after;}
+function goNext(){_hist.push(trackIdx);if(_hist.length>50)_hist.shift();loadTrack(nextIdx(),true);}
+function trackEnded(){if(_repeatOne){if(labOn&&labBuf){labPos=0;labStart();}else{try{audio.currentTime=0;}catch(_){}startAudio();}}else goNext();}
+/* a link to one song: opens the music page with it cued up */
+function songLink(t){return new URL('music.html?song='+slugOf(t),document.baseURI).href;}
+async function shareSong(){const t=curTrack(),url=songLink(t);track('share',{url:'/music.html?song='+slugOf(t)});
+  try{if(navigator.share)await navigator.share({title:t.title+' — Slime By',text:'▶ '+t.title+' — Slime By',url});else{await navigator.clipboard.writeText(url);toast('song link copied ☑');}}
+  catch(e){if(!e||e.name!=='AbortError')toast(url);}}
+function wirePlayerExtras(){
+  const on=(id,f)=>{const b=document.getElementById(id);if(b)b.onclick=()=>{f();updateNowPlaying();};};
+  on('pwshuf',()=>{_shuffle=!_shuffle;_bag=[];toast(_shuffle?'⤮ shuffle on':'shuffle off');});
+  on('pwrep',()=>{_repeatOne=!_repeatOne;toast(_repeatOne?'↻ this one on repeat':'repeat off');});
+  on('pwfav',()=>toggleFav(curTrack()));on('pwshare',shareSong);
+  on('tlfavs',()=>{_favOnly=!_favOnly;_bag=[];if(_favOnly){const f=favIdx();if(f.length&&!f.includes(trackIdx))loadTrack(f[0],true);else if(localPaused())startAudio();toast('♥ playing your saved tracks');}else toast('playing the whole tape');});
+}
+/* TAPE PROGRESS — a track counts as heard after 30 real seconds of it (skipping around doesn't) */
+const HEARD_S=30;let _heardT=0,_heardI=-1;
+setInterval(()=>{if(!playing||bgMode!=='local'||localPaused())return;
+  if(_heardI!==trackIdx){_heardI=trackIdx;_heardT=0;}
+  if(++_heardT!==HEARD_S)return;
+  const h=lsArr('sb_heard'),s=slugOf(curTrack());if(h.includes(s))return;
+  h.push(s);lsPut('sb_heard',h);const n=heardCount();
+  if(n===LOCAL_TRACKS.length){track('tape_complete');toast('☠ WHOLE TAPE HEARD — certified slime ☠');burst(innerWidth/2,innerHeight*.6,60,'#8dff2b');snakeLunge();}
+  updateNowPlaying();},1000);
+function heardCount(){const h=lsArr('sb_heard');return LOCAL_TRACKS.filter(t=>h.includes(slugOf(t))).length;}
+function syncExtras(){
+  const g=id=>document.getElementById(id),press=(b,v)=>{if(b){b.classList.toggle('on',v);b.setAttribute('aria-pressed',v);}};
+  press(g('pwshuf'),_shuffle);press(g('pwrep'),_repeatOne);
+  const f=isFav(curTrack()),fb=g('pwfav');press(fb,f);if(fb)fb.firstChild.textContent=f?'♥':'♡';
+  const heard=lsArr('sb_heard');
+  document.querySelectorAll('.trk[data-i]').forEach(r=>{const t=LOCAL_TRACKS[+r.dataset.i],v=isFav(t),b=r.querySelector('.tfav');
+    r.classList.toggle('heard',heard.includes(slugOf(t)));if(b){b.textContent=v?'♥':'♡';b.setAttribute('aria-pressed',v);}});
+  const n=heardCount(),tp=g('tapeprog');if(tp){tp.hidden=!n;tp.querySelector('i').style.width=(n/LOCAL_TRACKS.length*100)+'%';tp.querySelector('span').textContent=n===LOCAL_TRACKS.length?'☠ whole tape heard — certified slime':n+' / '+LOCAL_TRACKS.length+' of the tape heard';}
+  const fv=g('tlfavs'),c=favIdx().length;if(fv){fv.hidden=!c;fv.textContent=_favOnly?'■ back to the whole tape':'▶ play saved ('+c+')';press(fv,_favOnly);}
+}
+function wireTracklist(){wireTrackList(document.getElementById('tracklist'));   // music.html
+  /* home: a short list — the openers, the next-album preview, and whatever is loaded right now */
+  const h=document.getElementById('hometracks');
+  if(h){const n=LOCAL_TRACKS.length,pick=[0,1,2,3,4,n-1];if(!pick.includes(trackIdx))pick[4]=trackIdx;wireTrackList(h,pick);
+    let best=0;try{best=+(JSON.parse(localStorage.getItem('sb_quest_best')||'{}').score)||0;}catch(_){}
+    const b=document.getElementById('portalBest');if(b&&best>0)b.textContent='beat your '+best+' →';}}
 function wireLabTracks(){wireTrackList(document.getElementById('srTracks'));}     // lab.html — load a track to bend
 /* Fill in each track's runtime lazily + once. A single muted probe element walks the list one
    file at a time (metadata only) so we never fire a dozen parallel requests; results cache on
@@ -653,7 +715,7 @@ let kicked=false,armed=false;
    also start playback, or the two cancel out: kick starts it, then the control's click sees
    "already playing" and pauses it, and the music never starts. (This was the "player won't play
    on the first click" bug.) The kick still readies the audio context. */
-const SB_TRANSPORT_SEL='.pwplay,.pwnav,.pbtn,.mbtn,.disc,.srplay,.trk';
+const SB_TRANSPORT_SEL='.pwplay,.pwnav,.pbtn,.mbtn,.disc,.srplay,.trk,.pwprog,.srprog,#tlfavs';
 /* Only DISCRETE gestures (tap / key) arm the ambient start: scroll + wheel don't grant audio
    user-activation in browsers (so their play() just gets blocked), and worse, a scroll fired as
    the page settles — or as a transport click scrolls the button into view — would start the
@@ -2214,13 +2276,16 @@ function launchAR(ar,name){
 function openMerch(card){
   const name=card.dataset.name||'SB drop', type=card.dataset.type||'', desc=card.dataset.desc||'';
   const view3d=sb3dAllowed(), ar=merchAR(card);
-  const stage=view3d?`<div class="m3d" id="m3d"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${SNAKE_PATH}"/></svg><span class="m3dhint">drag to spin</span></div>`:'';
+  /* data-sizes="S,M,L" on a card overrides the run; empty = one size (a chain doesn't come in XXL) */
+  const sizes=card.dataset.sizes==null?SIZES:card.dataset.sizes.split(',').map(s=>s.trim()).filter(Boolean);let size='';
+  const stage=view3d?`<div class="m3d" id="m3d"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${SNAKE_PATH}"/></svg><span class="m3dhint">drag to spin</span></div>`
+    :`<div class="m3d flat" style="--pc:${safeColor(card.style.getPropertyValue('--pc'))||'#8dff2b'}">${(card.querySelector('.part-art')||{}).outerHTML||''}</div>`;   // no WebGL: the piece's own artwork
   const arUI=!ar?'':(ar.os==='other'
     ?`<div class="arnote">📱 open this on your phone to drop the ${esc(name)} in your room (AR)</div>`
     :`<button class="bigbtn bAlien arbtn" id="merchAR" type="button">◎ view in your space (AR)</button>`);
   openModal(`<div class="mbody">${stage}<span class="kicker">slime shop · coming soon</span><h3>${esc(name)}</h3><div class="dtag">${esc(type)}</div><p>${esc(desc)}</p>${arUI}
-    <div class="mlabel">pick your size</div>
-    <div class="sizes">${SIZES.map(s=>`<button type="button">${s}</button>`).join('')}</div>
+    ${sizes.length?`<div class="mlabel" id="mszl">pick your size</div>
+    <div class="sizes" role="group" aria-labelledby="mszl">${sizes.map(s=>`<button type="button" aria-pressed="false">${esc(s)}</button>`).join('')}</div>`:''}
     <div class="mcta"><button class="bigbtn bSlime" id="merchNotify" type="button">${isWatched(name)&&hasJoined()?'✓ you’re watching this ☠':'☠ notify me when it drops'}</button></div>
     <div id="merchJoin" hidden>
       <div class="mlabel">where do we send it?</div>
@@ -2232,11 +2297,11 @@ function openMerch(card){
   if(st) sbLoad3D(m=>m.mountMerch(st,{kind:card.dataset.kind||'emblem',finish:card.dataset.finish||'slime',model:card.dataset.model?safeImg(card.dataset.model):''}));
   const arb=document.getElementById('merchAR'); if(arb&&ar)arb.onclick=()=>launchAR(ar,name);
   const box=document.getElementById('modalContent');
-  box.querySelectorAll('.sizes button').forEach(b=>b.onclick=()=>{box.querySelectorAll('.sizes button').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');try{hat(false);}catch(_){}});
+  box.querySelectorAll('.sizes button').forEach(b=>b.onclick=()=>{box.querySelectorAll('.sizes button').forEach(x=>{x.classList.remove('sel');x.setAttribute('aria-pressed','false');});b.classList.add('sel');b.setAttribute('aria-pressed','true');size=b.textContent;try{hat(false);}catch(_){}});
   /* "watching" only lives in this browser, so on its own it could never notify anyone — unless
      they're already on the list, ask for the email right here instead of claiming they're on it. */
   const g=id=>document.getElementById(id),nb=g('merchNotify'),jw=g('merchJoin');
-  const watched=()=>{const was=isWatched(name);setWatched(name);markWatchedCards();if(!was)track('merch_watch',{item:name});nb.textContent='✓ you’re watching this ☠';nb.disabled=true;};
+  const watched=()=>{const was=isWatched(name);setWatched(name);markWatchedCards();if(!was)track('merch_watch',size?{item:name,size}:{item:name});nb.textContent='✓ you’re watching this ☠';nb.disabled=true;};
   nb.onclick=()=>{
     if(hasJoined()){watched();burst(innerWidth/2,innerHeight*.5,14,'#8dff2b');toast('☠ watching '+name+' — you’ll hear when it drops');return;}
     jw.hidden=false;nb.parentElement.hidden=true;g('mjEmail').focus();
@@ -2399,7 +2464,9 @@ function sbInitPage(){
   const pwvol=document.getElementById('pwvol'); if(pwvol){pwvol.value=Math.round(vol*100);pwvol.oninput=()=>setVol(pwvol.value/100);}
   const pwprev=document.getElementById('pwprev'); if(pwprev)pwprev.onclick=bgPrev;
   const pwnext=document.getElementById('pwnext'); if(pwnext)pwnext.onclick=bgNext;
-  wireTracklist();
+  wireTracklist(); wirePlayerExtras();
+  if(_songCued&&document.querySelector('.playerwin')){_songCued=false;const t=curTrack().title;
+    setTimeout(()=>{const w=document.querySelector('.playerwin');if(w)w.scrollIntoView({block:'center',behavior:'smooth'});if(localPaused())toast('♫ '+t+' is cued up — tap anywhere to play');},900);}
   const hm=document.getElementById('heroMono'); if(hm)hm.onclick=e=>slimeSplash(e.clientX,e.clientY);
   const cm=document.getElementById('contactMono'); if(cm)cm.onclick=e=>slimeSplash(e.clientX,e.clientY);
   wireMfilter(); wireMerchAlert(); wireVault(); wireTour(); wireShare(); initMerch(); wireMagnetic();
