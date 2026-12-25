@@ -7,10 +7,10 @@
    range requests, and the large MP3s (served immutable over HTTP
    already — caching them here would just bloat storage).
    ============================================================ */
-const VERSION = 'sb-cache-v7';   // bumped: new home / player / merch / game release
+const VERSION = 'sb-cache-v8';   // bumped: new home / player / merch release + the new game
 const CORE = [
   '/', '/index.html',
-  '/assets/styles.css', '/assets/app.js', '/cms.js', '/assets/analytics.js', '/assets/quest.js',
+  '/assets/styles.css', '/assets/app.js', '/cms.js', '/assets/analytics.js',
   '/assets/icon.svg', '/manifest.webmanifest',
   '/assets/fonts/oswald-latin.woff2', '/assets/fonts/pirata-one-latin.woff2',
 ];

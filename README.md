@@ -25,9 +25,12 @@ and publish live.
 - **Player extras** — shuffle, repeat, **saved tracks** (♥, `sb_fav`), a **tape progress**
   meter (a track counts after 30 seconds of real listening, `sb_heard`), lock-screen
   controls, and **song links**: `music.html?song=<title-in-dashes>` opens with that track cued.
-- **SLIME, THEY NEED YOU!** (`quest.html`) — a side-scroller that runs on whatever the player
-  is spinning. Run clock, S–C ranks, best score / fastest clear, shareable results. Touch
-  controls in portrait; on its side a phone gets the full screen with see-through controls.
+- **Venom Run** (`quest.html`) — every song on the tape is a level. You're a snake on a neon
+  road laid out from that song's real drums: slide between three lanes to eat, leap the static,
+  fill the rage meter, then dethrone the Red Serpent King in the last stretch. Three difficulties
+  (*chill* can't be lost), S+–D ranks, crowns, unlockable skins, a story-sized share card, and
+  challenge links (`quest.html?song=<title-in-dashes>&mode=slime&beat=<score>`). Keyboard, mouse or
+  one thumb, any orientation. Records are kept in the browser (`sb_run`), no account. See "The game" below.
 - **The Lab** — a **slowed + reverb studio** (in the spirit of slowedandreverb.studio):
   bend the song playing across the site in real time with **speed** (pitches the whole
   track down/up), **reverb**, and **room** sliders, plus one-tap presets — *slowed +
@@ -198,7 +201,7 @@ index.html                  # Home — hero, marquee, featured drop + countdown
 music.html                  # Music — slime player, releases, Spotify embed
 lab.html                    # The Lab — slowed + reverb studio + visualizer
 world.html                  # SB World — about + the five-powers lore
-quest.html                  # Slime the Game — beat-reactive arcade quest (rides the live player)
+quest.html                  # The game — Venom Run (every song is a level)
 vault.html                  # Vault — visuals grid + videos
 shows.html                  # Shows — tour dates + merch (coming soon)
 connect.html                # Tap In — socials, join-the-list, booking
@@ -208,7 +211,12 @@ cms.js                      # Supabase config, default content model, nav map, h
 assets/
   styles.css                # all site styles (shared by every page)
   app.js                    # site engine — injects shared chrome + wires every feature
-  quest.js                  # "Slime the Game" engine — mounted on quest.html, beats off the live player
+  game/                     # Venom Run (ES modules, loaded on demand — see "The game")
+    core.js                 #   the rules + level builder: no DOM, runs in Node for the tests
+    main.js                 #   menus, input, the song clock, sounds, saves, sharing
+    view3d.js view2d.js     #   the two ways to draw a run (three.js / plain canvas fallback)
+    beats.json              #   tempo + drum map of every song (npm run build:beats)
+    skins.js game.css
   3d/                       # three.js layer (ES modules, loaded on demand — see "3D layer")
     core.js                 #   loader/runtime: gating, one render loop, culling, teardown
     kit.js                  #   shared renderer / env / glow / wobble helpers
@@ -252,10 +260,25 @@ npm install            # dev deps (Playwright, + three / gsap / esbuild for buil
 npm run test:install   # one-time: download the Chromium browser binary
 npm test               # node --check on JS, then the Playwright e2e/security suite
 npm run build:3d       # only when changing three.js/GSAP or the merch AR models
+npm run build:beats    # only when adding or replacing a song (maps its beat for the game)
 ```
 `npm test` runs the JS syntax checks first (fast, no browser) and then the end-to-end
-suite in `tests/e2e.mjs`. The game has its own browserless playthrough: `npm run test:quest`. The e2e run needs the Chromium binary from `test:install`; CI
+suite in `tests/e2e.mjs`. The game has two suites of its own: `npm run test:game` plays every
+song on every difficulty without a browser and proves each one is fair and beatable, and
+`npm run test:game:e2e` drives the real page. The e2e run needs the Chromium binary from `test:install`; CI
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) installs it automatically.
+
+## The game
+`assets/app.js` loads `assets/game/main.js` when `quest.html` is on screen. The game never plays audio
+itself: it asks the site's player (`window.SBPlayer`) for a song and follows that song's clock, minus the
+speaker delay the browser reports (there's a timing nudge in the pause menu for bluetooth).
+
+**Adding a song:** add it to `LOCAL_TRACKS` in `assets/app.js`, then run `npm run build:beats`. It decodes
+each MP3, finds the tempo and where the drums hit, and rewrites `assets/game/beats.json`; the level is built
+from that. A song without a beat map simply isn't offered in the game, and `npm run test:game` fails until it
+has one. Difficulty lives in `MODES` at the top of `core.js`.
+
+Machines without a usable GPU, data-saver phones and `?no3d` get the 2D view with the same rules and timing.
 
 ## Security headers
 Header/CSP config ships as [`_headers`](_headers) (Netlify / Cloudflare Pages) and

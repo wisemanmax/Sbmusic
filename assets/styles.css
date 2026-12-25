@@ -823,33 +823,6 @@ html.wipe-armed::before{content:"";position:fixed;inset:0;z-index:10850;pointer-
 .pt-join{margin-top:30px}
 @media(max-width:600px){.pt-social .sl-btn{flex-basis:120px}}
 
-/* ===== SLIME THE GAME — mobile chrome =====
-   On phones the quest page hands its bottom thumb-zone to the fixed control deck
-   (defined in quest.html). So here we give the NOW-PLAYING bar its own zone, docked
-   just above that deck, and tuck away the floating help / back-to-top buttons so they
-   can never collide with the DASH / RAGE / JUMP cluster. The footer is padded clear of
-   both. Scoped to body.page-quest, so desktop and every other page are untouched. */
-@media(max-width:760px){
-  /* The quest engine publishes --q-deckh (the live control-deck height, safe-area included)
-     on :root, so the NOW-PLAYING bar docks as a slim strip RIGHT above the deck — flush, no
-     floating in a void — and the footer/toasts clear both. Falls back to 250px pre-mount. */
-  body.page-quest .musicbar{
-    left:50%; right:auto; top:auto;
-    bottom:calc(var(--q-deckh,250px) + 6px);
-    transform:translateX(-50%);
-    max-width:calc(100vw - 24px); z-index:1950;
-    padding:6px 8px; background:rgba(8,12,8,.85);
-  }
-  body.page-quest .musicbar.open .minfo{ max-width:150px; } /* keep the title, lose the clutter */
-  body.page-quest .musicbar #prevbtn,
-  body.page-quest .musicbar #nextbtn{ display:none; }
-  body.page-quest .totop,
-  body.page-quest .helpbtn{ display:none; }
-  /* keep the footer + toasts above the fixed console deck and the docked player */
-  body.page-quest footer{ padding-bottom:calc(var(--q-deckh,250px) + 70px); }
-  body.page-quest #toasts{ bottom:calc(var(--q-deckh,250px) + 60px); }
-}
-
 /* ===================== 2026 VISUAL POLISH =====================
    Site-wide finish pass: tinted scrollbars, hover sheens, live
    progress knobs, staggered mobile menu, focus glows, heading
@@ -963,8 +936,8 @@ section[id],[id="top"]{scroll-margin-top:84px}
    - "?" only lists keyboard shortcuts — useless without a keyboard
    - tap targets up to ~44px */
 @media(max-width:640px){
-  body:not(.page-quest) .musicbar{max-width:calc(100vw - 88px)}
-  body:not(.page-quest) .musicbar.open .minfo{max-width:calc(100vw - 260px)}
+  body .musicbar{max-width:calc(100vw - 88px)}
+  body .musicbar.open .minfo{max-width:calc(100vw - 260px)}
   .minfo .stitle{overflow:hidden;text-overflow:ellipsis}
 }
 @media(hover:none) and (pointer:coarse){
@@ -1034,7 +1007,7 @@ section[id],[id="top"]{scroll-margin-top:84px}
 .musicbar .mbprog i{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:0 50%;background:linear-gradient(90deg,var(--slime),var(--alien));box-shadow:0 0 8px var(--slime)}
 @media(max-width:640px){
   .scrollcue{bottom:86px}                                   /* clear of the player bar */
-  body:not(.page-quest) footer{padding-bottom:104px}        /* the last lines aren't hidden under it */
+  footer{padding-bottom:104px}        /* the last lines aren't hidden under it */
   #join .joinrow{flex-direction:column}
   #join .joinrow input,#join .joinrow button{width:100%;flex:none}
 }

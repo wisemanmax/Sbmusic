@@ -269,7 +269,7 @@ window.sbLite=sbSetLite;                                  // manual escape hatch
 let _fpsPrev=-1,_fpsAcc=0,_fpsN=0,_fpsBad=0,_fpsJank=0;
 function sbSampleFps(t){
   if(window.SB_LITE||(typeof SB_PREVIEW!=='undefined'&&SB_PREVIEW))return;   // already lite / admin preview
-  if(window.SB_REC){_fpsPrev=-1;_fpsAcc=0;_fpsN=0;_fpsJank=0;return;}        // recording a clip is heavy on purpose — going lite would throw the clip away
+  if(window.SB_REC||window.SB_GAME){_fpsPrev=-1;_fpsAcc=0;_fpsN=0;_fpsJank=0;return;}        // recording a clip is heavy on purpose — going lite would throw the clip away
   if(_fpsPrev<0){_fpsPrev=t;return;}
   const dt=t-_fpsPrev;_fpsPrev=t;
   if(t<2500||dt<=0||dt>200)return;          // skip warm-up (load/decode) + tab-switch / stall gaps
@@ -648,7 +648,7 @@ function nextIdx(){const p=pool();
   if(_shuffle&&p.length>1){_bag=_bag.filter(i=>p.includes(i)&&i!==trackIdx);if(!_bag.length)_bag=p.filter(i=>i!==trackIdx);return _bag.splice(Math.random()*_bag.length|0,1)[0];}
   const after=p.find(i=>i>trackIdx);return after==null?p[0]:after;}
 function goNext(){_hist.push(trackIdx);if(_hist.length>50)_hist.shift();loadTrack(nextIdx(),true);}
-function trackEnded(){if(_repeatOne){if(labOn&&labBuf){labPos=0;labStart();}else{try{audio.currentTime=0;}catch(_){}startAudio();}}else goNext();}
+function trackEnded(){if(_gameHold)return;if(_repeatOne){if(labOn&&labBuf){labPos=0;labStart();}else{try{audio.currentTime=0;}catch(_){}startAudio();}}else goNext();}
 /* a link to one song: opens the music page with it cued up */
 function songLink(t){return new URL('music.html?song='+slugOf(t),document.baseURI).href;}
 async function shareSong(){const t=curTrack(),url=songLink(t);track('share',{url:'/music.html?song='+slugOf(t)});
@@ -685,8 +685,8 @@ function wireTracklist(){wireTrackList(document.getElementById('tracklist'));   
   /* home: a short list — the openers, the next-album preview, and whatever is loaded right now */
   const h=document.getElementById('hometracks');
   if(h){const n=LOCAL_TRACKS.length,pick=[0,1,2,3,4,n-1];if(!pick.includes(trackIdx))pick[4]=trackIdx;wireTrackList(h,pick);
-    let best=0;try{best=+(JSON.parse(localStorage.getItem('sb_quest_best')||'{}').score)||0;}catch(_){}
-    const b=document.getElementById('portalBest');if(b&&best>0)b.textContent='beat your '+best+' →';}}
+    let done=0;try{const b=(JSON.parse(localStorage.getItem('sb_run')||'{}')||{}).best||{};done=LOCAL_TRACKS.filter(t=>Object.values(b[slugOf(t)]||{}).some(r=>r.rank&&r.rank!=='–')).length;}catch(_){}
+    const b=document.getElementById('portalBest');if(b&&done>0)b.textContent=done<LOCAL_TRACKS.length?done+' of '+LOCAL_TRACKS.length+' songs run →':'the whole tape, run. again? →';}}
 function wireLabTracks(){wireTrackList(document.getElementById('srTracks'));}     // lab.html — load a track to bend
 /* Fill in each track's runtime lazily + once. A single muted probe element walks the list one
    file at a time (metadata only) so we never fire a dozen parallel requests; results cache on
@@ -721,7 +721,7 @@ let kicked=false,armed=false;
    also start playback, or the two cancel out: kick starts it, then the control's click sees
    "already playing" and pauses it, and the music never starts. (This was the "player won't play
    on the first click" bug.) The kick still readies the audio context. */
-const SB_TRANSPORT_SEL='.pwplay,.pwnav,.pbtn,.mbtn,.disc,.srplay,.trk,.pwprog,.srprog,#tlfavs';
+const SB_TRANSPORT_SEL='.vr-stage,.pwplay,.pwnav,.pbtn,.mbtn,.disc,.srplay,.trk,.pwprog,.srprog,#tlfavs';
 /* Only DISCRETE gestures (tap / key) arm the ambient start: scroll + wheel don't grant audio
    user-activation in browsers (so their play() just gets blocked), and worse, a scroll fired as
    the page settles — or as a transport click scrolls the button into view — would start the
@@ -1386,11 +1386,12 @@ function frame(t){
     if(heroIn){const hi=heroInnerEl||(heroInnerEl=document.getElementById('heroinner'));
       if(hi){hi.style.setProperty('--px',((mx/innerWidth-.5)*16)+'px');hi.style.setProperty('--py',((my/innerHeight-.5)*12)+'px');}}
   }
-  updateLevels(t);const energy=levels.reduce((a,b)=>a+b,0)/levels.length+(rageOn?0.35:0);
+  updateLevels(t);if(window.SB_GAME==='play')return;   // a run owns the whole screen: nothing back here is visible, so don't draw it
+  const energy=levels.reduce((a,b)=>a+b,0)/levels.length+(rageOn?0.35:0);
   // SNAKE PIT (full page) — throttled; runs much slower under reduced-motion
   /* lite: snake pit → ~20fps. Same while a three.js scene is on screen (window.SB_3D_BUSY,
      set by assets/3d/core.js) so two WebGL contexts never both run flat-out on one page. */
-  const snakeDt=sbReduceMotion?100:((window.SB_LITE||window.SB_3D_BUSY)?50:SNAKE_DT);
+  const snakeDt=sbReduceMotion?100:((window.SB_LITE||window.SB_3D_BUSY||window.SB_GAME)?50:SNAKE_DT);
   if(!SB_PREVIEW && (t-_snakeLast)>=snakeDt){ _snakeLast=t; drawSnakes(t,energy); }
   // Visualizers: under reduced-motion, only animate while audio is actually playing
   const drawViz=!sbReduceMotion||playing;
@@ -2361,13 +2362,11 @@ if(SB_PREVIEW){
 /* deep-link: arriving at connect.html#join lands the visitor on the email field */
 function deepLinkJoin(){ if(/join/.test(location.hash)){const g=document.getElementById('gemail');if(g)setTimeout(()=>{const c=document.getElementById('connect');if(c)c.scrollIntoView({behavior:'smooth'});g.focus();},350);} }
 
-/* ===================== QUEST GAME BRIDGE =====================
-   "Slime the Game" (quest.html + assets/quest.js) rides the site's real player so
-   the quest's beat visuals, BEAT JUMP window and boss-crown timing all react to
-   whatever Slime By track is actually spinning. This exposes a tiny, read-mostly
-   surface: the game taps the SAME AnalyserNode the site visualizer uses, reads the
-   play state, and can start the music as its soundtrack. Nothing here changes site
-   behaviour for any other page. */
+/* ===================== PLAYER BRIDGE =====================
+   What the game (quest.html + assets/game/) and the 3D layer may ask of the site's player: read
+   the clock, the levels and the play state, tap the audio, and — for the game — run one song from
+   the top with the playlist held still. Nothing here changes site behaviour for any other page. */
+let _gameHold=false,_muffler=null;
 window.SBPlayer = {
   ensureCtx(){ try{ ensureCtx(); }catch(_){} },
   start(){ try{ if(bgMode==='yt') ytPlay(); else startAudio(); }catch(_){} },
@@ -2384,6 +2383,17 @@ window.SBPlayer = {
   time(){ try{ return curTime(); }catch(_){ return 0; } },
   duration(){ try{ return curDur(); }catch(_){ return 0; } },
   seek(t){ try{ if(bgMode==='local') seekLocal(t); }catch(_){} },
+  /* — the game: a song is a level — */
+  tracks(){ return LOCAL_TRACKS.map(t=>({slug:slugOf(t),title:t.title,dur:t.dur||''})); },
+  index(){ return trackIdx; },
+  play(i){ if(i!==trackIdx)loadTrack(i,true);else{_seekTo=null;try{audio.currentTime=0;}catch(_){}startAudio();} },   // from the top, always
+  pause(){ pauseLocal(); },
+  hold(on){ _gameHold=!!on; },                      // while a run is on, the song ending must not start the next one
+  ctx(){ return actx||null; },
+  vol(){ return vol; },
+  muffle(on){ try{ if(!graphReady||!elGain)return;
+    if(!_muffler){if(!on)return;_muffler=actx.createBiquadFilter();_muffler.type='lowpass';_muffler.frequency.value=20000;elGain.disconnect();elGain.connect(_muffler);_muffler.connect(mix);}
+    _muffler.frequency.setTargetAtTime(on?420:20000,actx.currentTime,on?0.03:0.16); }catch(_){} },
   /* a MediaStream of exactly what's coming out of the speakers (post rage / reverb / lab
      bend) for the lab's clip recorder. Caller must release() it. */
   captureStream(){
@@ -2438,7 +2448,7 @@ function sbEnsure3D(){
   if(document.readyState==='complete') go();
   else addEventListener('load',()=>setTimeout(go,300),{once:true});
 }
-/* Mount the quest engine when its page is on screen. The module is loaded on demand
+/* Mount the game when its page is on screen. The module is loaded on demand
    (the client-side router never executes scripts inside a swapped-in <main>, and the
    game is dead weight on every other page), then mounted against the freshly-swapped
    DOM. The game's own loop self-unmounts the moment its canvas leaves the document, so
@@ -2448,7 +2458,7 @@ function sbEnsureQuest(){
   const r=document.getElementById('qRoot'); if(!r) return;
   if(window.SBQuest){ try{ window.SBQuest.mount(r); }catch(_){} return; }
   if(sbEnsureQuest._loading) return; sbEnsureQuest._loading=true;
-  const s=document.createElement('script'); s.src='assets/quest.js'; s.async=true;
+  const s=document.createElement('script'); s.type='module'; s.src='assets/game/main.js';
   s.onload=()=>{ sbEnsureQuest._loading=false; const root=document.getElementById('qRoot'); if(window.SBQuest&&root){ try{ window.SBQuest.mount(root); }catch(_){} } };
   s.onerror=()=>{ sbEnsureQuest._loading=false; };
   document.head.appendChild(s);
@@ -2484,7 +2494,7 @@ function sbInitPage(){
   wirePrivacyState();     // privacy.html: reflect the current consent choice (works via the router too)
   setUI(bgIsPlaying());   // reflect play state on the new page's transport UI
   updateBgTitle();        // keep the now-playing title in sync (local track or YouTube)
-  sbEnsureQuest();        // mount "Slime the Game" when its page is on screen (no-op elsewhere)
+  sbEnsureQuest();        // mount the game when its page is on screen (no-op elsewhere)
   sbEnsure3D();           // three.js layer: hero mark / lab pool / music deck / SB World orbit (skipped in lite)
 }
 

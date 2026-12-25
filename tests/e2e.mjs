@@ -1,51 +1,11 @@
 /* ============================================================
    SLIME BY — end-to-end smoke + security suite
-   No test runner / config: a tiny static server + Playwright.
+   No test runner / config: a tiny static server + Playwright (tests/harness.mjs).
    Run with:  npm run test:e2e
    ============================================================ */
-import http from 'http';
-import { readFile } from 'fs/promises';
-import { extname, join, normalize, dirname } from 'path';
-import { fileURLToPath } from 'url';
-import { chromium } from 'playwright';
+import { base, browser, ctx, check, group, run } from './harness.mjs';
 
-const ROOT = normalize(join(dirname(fileURLToPath(import.meta.url)), '..'));
-const MIME = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.mp3':'audio/mpeg', '.jpg':'image/jpeg', '.png':'image/png', '.svg':'image/svg+xml', '.json':'application/json', '.woff2':'font/woff2', '.webmanifest':'application/manifest+json' };
-
-const server = http.createServer(async (req, res) => {
-  try {
-    let p = decodeURIComponent(req.url.split('?')[0].split('#')[0]);
-    if (p === '/') p = '/index.html';
-    const file = normalize(join(ROOT, p));
-    if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end('no'); }
-    const body = await readFile(file), type = MIME[extname(file)] || 'application/octet-stream';
-    // real hosts answer byte ranges, and a media element can't seek ahead of its buffer without them
-    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
-    if (m) {
-      const a = +m[1], b = m[2] ? Math.min(+m[2], body.length - 1) : body.length - 1;
-      res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${b}/${body.length}` });
-      return res.end(body.subarray(a, b + 1));
-    }
-    res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes' });
-    res.end(body);
-  } catch { res.writeHead(404); res.end('404'); }
-});
-await new Promise(r => server.listen(0, r));
-const base = `http://127.0.0.1:${server.address().port}`;
-
-const results = [];
-const check = (name, ok, extra='') => { results.push({ name, ok: !!ok }); console.log((ok?'  ✅':'  ❌'), name, ok?'':('— '+extra)); };
-const group = (n) => console.log('\n• ' + n);
-
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
-// Hermetic: every page in this context gets "nothing published" from the CMS and a black-holed
-// analytics endpoint, so CI never depends on (or writes to) the live Supabase project and
-// the assertions below run against the built-in defaults, not whatever was last published.
-const ctx = await browser.newContext();
-await ctx.route('**/rest/v1/site_content**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
-await ctx.route('**/rest/v1/analytics_events**', r => r.fulfill({ status: 201, body: '' }));
-
-try {
+await run(async () => {
   // ---------------------------------------------------------------
   group('sanitization + XSS');
   {
@@ -602,43 +562,6 @@ try {
   }
 
   // ---------------------------------------------------------------
-  group('the game in a real browser: menus, d-pad, both phone orientations');
-  {
-    const page = await ctx.newPage();
-    await page.goto(base + '/quest.html', { waitUntil: 'load' });
-    await page.waitForFunction(() => window.SBQuest && SBQuest._mounted);
-    check('quest: a keyboard device sees keyboard help only', await page.evaluate(() => getComputedStyle(document.querySelector('.q-tip-key')).display !== 'none' && getComputedStyle(document.querySelector('.q-tip-touch')).display === 'none'));
-    await page.evaluate(() => document.querySelector('#qStart').click()); await page.waitForTimeout(500);
-    const played = await page.evaluate(() => SBPlayer.isPlaying());
-    await page.evaluate(() => { const d = SBQuest._debug(); d.player.inv = 0; d.setHp(1); d.hurt(1); });
-    await page.keyboard.press('Space'); await page.waitForTimeout(120);
-    const sp = await page.evaluate(() => ({ st: SBQuest._debug().state, on: SBPlayer.isPlaying() }));
-    check('quest: mashing Space as you go down neither skips the screen nor toggles the music', sp.st === 'over' && sp.on === played, JSON.stringify(sp));
-    await page.close();
-
-    for (const [name, viewport] of [['portrait', { width: 390, height: 844 }], ['landscape', { width: 844, height: 390 }]]) {
-      const pc = await browser.newContext({ viewport, isMobile: true, hasTouch: true });
-      await pc.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
-      const m = await pc.newPage();
-      await m.addInitScript(() => localStorage.setItem('sb_consent', 'denied'));
-      await m.goto(base + '/quest.html', { waitUntil: 'load' });
-      await m.waitForFunction(() => window.SBQuest && SBQuest._mounted);
-      await m.waitForFunction(() => { const l = document.getElementById('loader'); return !l || getComputedStyle(l).visibility === 'hidden' || getComputedStyle(l).display === 'none' || getComputedStyle(l).pointerEvents === 'none'; });   // intro curtain up
-      await m.evaluate(() => document.querySelector('#qStart').click()); await m.waitForTimeout(400);
-      const r = await m.evaluate(() => {
-        const pad = document.querySelector('.q-dpad'), b = pad.getBoundingClientRect(), K = SBQuest._debug().K, out = [];
-        const go = (t, x) => { pad.dispatchEvent(new PointerEvent(t, { pointerId: 7, bubbles: true, clientX: b.left + b.width * x, clientY: b.top + b.height / 2 })); out.push((K.l ? 'l' : '') + (K.r ? 'r' : '')); };
-        go('pointerdown', .85); go('pointermove', .15); go('pointerup', .15);
-        const c = document.querySelector('#qCabinet').getBoundingClientRect(), top = document.elementFromPoint(b.left + b.width * .85, b.top + b.height / 2);
-        return { seq: out.join(','), cab: Math.round(c.height), vh: innerHeight, reach: !!(top && top.closest('.q-dpad')) };
-      });
-      check(`quest ${name}: a thumb slides ► to ◄ without lifting, and the pad is reachable`, r.seq === 'r,l,' && r.reach, JSON.stringify(r));
-      check(`quest ${name}: the playfield is a usable size`, r.cab >= (name === 'landscape' ? r.vh * .95 : r.vh * .35), JSON.stringify(r));
-      await pc.close();
-    }
-  }
-
-  // ---------------------------------------------------------------
   group('admin: publishing never loses work');
   {
     const ac = await browser.newContext({ viewport: { width: 1300, height: 800 } });
@@ -668,12 +591,4 @@ try {
     check('admin: warns before overwriting a publish from elsewhere', saves === 2 && asked.length === 1, 'saves=' + saves + ' asked=' + asked.length);
     await ac.close();
   }
-} finally {
-  await browser.close();
-  server.close();
-}
-
-const failed = results.filter(r => !r.ok);
-console.log(`\n==== ${results.length - failed.length}/${results.length} checks passed ====`);
-if (failed.length) { console.log('FAILED:', failed.map(f=>f.name).join('; ')); process.exit(1); }
-process.exit(0);
+});
