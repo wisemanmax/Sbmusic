@@ -102,7 +102,7 @@ async function doMount(kind, host, opts) {
   if (!host.isConnected || window.SB_LITE || scenes.has(kind)) return scenes.get(kind) || null;
   let s;
   try { s = await mod.create(host, state, opts || {}); }
-  catch (e) { console.warn('[sb3d] create', kind, e); return null; }
+  catch (e) { console.warn('[sb3d] create', kind, e); sweep(kind, host); return null; }
   if (!s) return null;
   if (!host.isConnected || window.SB_LITE || (pending.get(kind) && pending.get(kind).host !== host)) { safeDispose(s); return null; }   // superseded while it built
   if (scenes.has(kind)) unmount(kind);
@@ -112,10 +112,19 @@ async function doMount(kind, host, opts) {
   const sizeEl = s.sizeEl || host;
   const fit = () => { const r = sizeEl.getBoundingClientRect(); if (r.width > 1 && r.height > 1) { s.resize(r.width, r.height); s.dirty = true; } };
   s._ro = new ResizeObserver(fit); s._ro.observe(sizeEl); fit();
-  if (s.canvas) s.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); unmount(kind); }, { once: true });
+  if (s.canvas) s.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (scenes.get(kind) === s) unmount(kind); }, { once: true });
   ensureLoop();
   return s;
 }
+/* a scene adds its DOM (and has-3d, which hides the 2D version) before it asks for a WebGL
+   context. If that throws, put the 2D page back instead of leaving a blank block behind. */
+function sweep(kind, host) {
+  const root = kind === 'vinyl' || kind === 'powers' ? host.parentElement : host;
+  if (root) root.querySelectorAll({ hero: '.hero3d', lab: '.viz3d,.vrecbtn', vinyl: '.deck3d', powers: '.orbit3d', merch: 'canvas' }[kind]).forEach((n) => n.remove());
+  host.classList.remove('has-3d', 'live');
+  try { S_site().resizeAll(); } catch (_) {}
+}
+const S_site = () => window.SBSite || {};
 function safeDispose(s) {
   try { s.dispose(); } catch (e) { console.warn('[sb3d] dispose', s.kind, e); }
   if (s.renderer) { try { s.renderer.dispose(); s.renderer.forceContextLoss(); } catch (_) {} }
@@ -131,10 +140,14 @@ function unmount(kind) {
 }
 
 /* ---------- the loop ---------- */
-let raf = 0, last = 0;
+let raf = 0, last = 0, gate = 0;
+const FRAME = 1000 / 60;
 function loop(t) {
   raf = requestAnimationFrame(loop);
-  if (last && t - last < 14) return;                  // ~60fps cap (high-refresh panels otherwise double the work)
+  /* ~60fps cap (high-refresh panels otherwise double the work). The remainder is carried over, so
+     75/90/144Hz panels average a real 60 — resetting the gate to `t` ran them at 37/45/48 */
+  if (last && t - gate < FRAME - 1) return;
+  gate = last ? t - ((t - gate) % FRAME) : t;
   const dt = last ? Math.min(0.05, (t - last) / 1000) : 1 / 60;
   last = t;
   readSite(t, dt);
@@ -143,7 +156,7 @@ function loop(t) {
   let modalUp = false; try { modalUp = !!(window.SBSite && window.SBSite.modalOpen()); } catch (_) {}
   for (const [kind, s] of scenes) {
     if (!s.host.isConnected || (s.alive && !s.alive())) { unmount(kind); continue; }
-    if (modalUp && !s.overModal) { s.dirty = true; continue; }
+    if (modalUp && !s.overModal && !s.force) { s.dirty = true; continue; }
     if (!s.visible && !s.force) continue;
     if (state.reduced && !audio.playing && !s.dirty && !s.force) continue;   // reduced motion: still unless music plays
     try { s.update(t / 1000, dt, state); s.dirty = false; }

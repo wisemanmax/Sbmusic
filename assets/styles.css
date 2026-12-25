@@ -976,6 +976,14 @@ section[id],[id="top"]{scroll-margin-top:84px}
    when a scene isn't mounted (lite / old browser / ?no3d) the 2D site is untouched. */
 /* home hero — the glossy SB mark sits between the 2D ember layer and the title */
 .hero3d{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:2}
+/* the title block covers most of the mark — let taps through it, but not through its buttons */
+.hero.has-3d .heroinner{pointer-events:none}
+.hero.has-3d .heroinner :is(a,button){pointer-events:auto}
+/* the glowing mark runs behind the copy — keep the copy readable on top of it */
+.hero.has-3d h1{text-shadow:0 0 26px rgba(6,4,3,.85),0 3px 0 rgba(6,4,3,.55)}
+.hero.has-3d .sub{display:table;margin-left:auto;margin-right:auto;padding:7px 14px;background:rgba(6,4,3,.72)}
+.hero.has-3d .bigbtn:not(:hover){background:rgba(8,6,4,.88)}
+.hero.has-3d .counter{background:rgba(6,4,3,.8)}
 .hero.has-3d .sbmono{display:none}                 /* the 3D mark replaces the small SVG one (and takes over its tap-to-splash) */
 /* the lab — 3D slime pool replaces the 2D frequency canvas */
 .viz3d{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1}

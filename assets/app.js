@@ -263,6 +263,7 @@ window.sbLite=sbSetLite;                                  // manual escape hatch
 let _fpsPrev=-1,_fpsAcc=0,_fpsN=0,_fpsBad=0,_fpsJank=0;
 function sbSampleFps(t){
   if(window.SB_LITE||(typeof SB_PREVIEW!=='undefined'&&SB_PREVIEW))return;   // already lite / admin preview
+  if(window.SB_REC){_fpsPrev=-1;_fpsAcc=0;_fpsN=0;_fpsJank=0;return;}        // recording a clip is heavy on purpose — going lite would throw the clip away
   if(_fpsPrev<0){_fpsPrev=t;return;}
   const dt=t-_fpsPrev;_fpsPrev=t;
   if(t<2500||dt<=0||dt>200)return;          // skip warm-up (load/decode) + tab-switch / stall gaps
@@ -1303,12 +1304,14 @@ let _snakeLast=-1e9; const SNAKE_DT=1000/30;
    than needed and saturated the main thread — which delayed pointer/scroll events into the
    "sluggish cursor + navigation" on desktop. 60Hz displays are unaffected; phones (≤60/120,
    browser-throttled) stay smooth. */
-let _frameLast=-1e9; const FRAME_DT=14;
+let _frameLast=-1e9; const FRAME_DT=1000/60,LITE_DT=1000/45;
 function frame(t){
   requestAnimationFrame(frame);
   sbSampleFps(t);                          // watch the real cadence; may flip on the lite path
-  if(t-_frameLast<(window.SB_LITE?22:FRAME_DT))return;   // ~60fps normally, ~45fps in lite
-  _frameLast=t;
+  /* ~60fps normally, ~45fps in lite. Carry the remainder: resetting to `t` made the cap round DOWN
+     to the next divisor of the refresh rate (45fps on a 90Hz phone, 48 on a 144Hz monitor). */
+  const cap=window.SB_LITE?LITE_DT:FRAME_DT;if(t-_frameLast<cap-1)return;
+  _frameLast=t-((t-_frameLast)%cap);
   // deferred pointer work — kept off the raw mousemove so the cursor itself tracks 1:1
   if(_mouseMoved){_mouseMoved=false;
     emit(mx,my,1);
@@ -1519,7 +1522,7 @@ function openJoinPopup(){
    joined, started typing or opened something else since. */
 const JOINPOP_MS=30000,JOINPOP_SCROLL=.6;
 function joinPopupBlocked(){
-  return modal.classList.contains('open')||nav.classList.contains('open')||isTyping()||document.hidden
+  return modal.classList.contains('open')||nav.classList.contains('open')||isTyping()||document.hidden||!!window.SB_REC
     ||!!document.getElementById('sb-consent')                  // one ask at a time
     /* not on the join page itself, the link-in-bio / game / legal pages; routeZone = a clean-URL smart link */
     ||/^(connect|link|links|quest|privacy|404|page)\.html$/.test(currentPage())||!!document.getElementById('routeZone');
@@ -2311,7 +2314,7 @@ function sb3dAllowed(){
   if(/[?&]no3d\b/.test(location.search))return false;
   try{ const c=navigator.connection; if(c&&c.saveData)return false; }catch(_){}
   try{ if(navigator.deviceMemory&&navigator.deviceMemory<=2)return false; }catch(_){}
-  return typeof window.WebGLRenderingContext!=='undefined'&&typeof IntersectionObserver!=='undefined'&&typeof ResizeObserver!=='undefined';
+  return typeof window.WebGL2RenderingContext!=='undefined'&&typeof IntersectionObserver!=='undefined'&&typeof ResizeObserver!=='undefined';
 }
 let _sb3dLoad=0;const _sb3dQ=[];
 function sbLoad3D(cb){

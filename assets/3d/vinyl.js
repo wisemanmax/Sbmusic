@@ -92,11 +92,11 @@ export function create(playerwin, S) {
   const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.08, 16),
     new THREE.MeshStandardMaterial({ color: new THREE.Color('#d8dde3'), metalness: 1, roughness: 0.15 }));
   spindle.position.y = 0.04; spin.add(spindle);
-  let artUrl = '';
+  let artUrl = '', api = null;   // api.dirty asks core for a frame while reduced motion holds the scene still
   const loader = new THREE.TextureLoader();
   function loadArt() {
     const u = currentArt(); if (u === artUrl) return; artUrl = u;
-    loader.load(u, (t) => { t.colorSpace = THREE.SRGBColorSpace; if (labelMat.map) labelMat.map.dispose(); labelMat.map = t; labelMat.needsUpdate = true; });
+    loader.load(u, (t) => { t.colorSpace = THREE.SRGBColorSpace; if (labelMat.map) labelMat.map.dispose(); labelMat.map = t; labelMat.needsUpdate = true; if (api) api.dirty = true; });
   }
   loadArt();
 
@@ -147,7 +147,7 @@ export function create(playerwin, S) {
     }
   }
   const onDown = (e) => {
-    if (!pick(e)) return;
+    if (e.button !== 0 || !e.isPrimary || !pick(e)) return;
     drag = { a: screenAngle(e), x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     e.preventDefault();
@@ -156,6 +156,10 @@ export function create(playerwin, S) {
     if (drag) {
       const a = screenAngle(e); let d = a - drag.a; if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2;
       drag.a = a; drag.moved += Math.hypot(e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY;
+      if (api) api.dirty = true;
+      const P = S.player();
+      if (drag.moved < 8 || (P && P.mode && P.mode() === 'yt')) return;   // still a tap / youtube can't be scratched
+      drag.scratched = true;
       spin.rotation.y -= d;                        // screen clockwise = record clockwise (seen from above)
       seekAcc += (d / (Math.PI * 2)) * SEC_PER_TURN * 2;
       flushSeek(false);
@@ -165,22 +169,24 @@ export function create(playerwin, S) {
   };
   const onUp = (e) => {
     if (!drag) return;
-    const tap = drag.moved < 8 && performance.now() - drag.t < 350;
+    const tap = drag.moved < 8 && performance.now() - drag.t < 350, scratched = drag.scratched;
     drag = null;
     try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
     if (tap) { const P = S.player(); if (P) P.toggle(); }
-    else { flushSeek(true); try { S.site().track('scratch', { track: S.player() && S.player().title() }); } catch (_) {} }
+    else if (scratched) { flushSeek(true); try { S.site().track('scratch', { track: S.player() && S.player().title() }); } catch (_) {} }
   };
+  /* the browser took the gesture over (the finger is scrolling the page): not a tap, not a scratch */
+  const onCancel = () => { drag = null; seekAcc = 0; };
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
-  canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('pointercancel', onCancel);
   canvas.addEventListener('pointerleave', () => { if (hover && !drag) { hover = false; cursorBig(false); } });
 
   let omega = 0, phi = REST, lift = 0, lastTitle = '', time = 0;
   const cBase = C.slime.clone(), tcol = new THREE.Color();
 
-  return {
+  return api = {
     canvas, renderer, sizeEl: deck, watchEl: deck,
     resize(w, h) {
       renderer.setSize(w, h, false);
@@ -225,7 +231,7 @@ export function create(playerwin, S) {
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
-      canvas.removeEventListener('pointercancel', onUp);
+      canvas.removeEventListener('pointercancel', onCancel);
       if (hover) cursorBig(false);
       disposeTree(scene);
       deck.remove();
