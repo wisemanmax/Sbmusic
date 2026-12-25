@@ -1035,3 +1035,6 @@ section[id],[id="top"]{scroll-margin-top:84px}
   #join .joinrow input,#join .joinrow button{width:100%;flex:none}
 }
 @media(max-height:620px){.scrollcue{display:none}}
+#main:focus{outline:none}            /* focus lands here after a page change; it isn't a control */
+html.modal-open{overflow:hidden;scrollbar-gutter:stable}
+.modal,.modal .box{overscroll-behavior:contain}

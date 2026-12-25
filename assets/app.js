@@ -708,7 +708,7 @@ if(MS){const on=(a,f)=>{try{MS.setActionHandler(a,f);}catch(_){}};
   audio.addEventListener('seeked',syncMediaSession);audio.addEventListener('loadedmetadata',syncMediaSession);
 }
 /* SPACEBAR = play/pause (when not typing / not on a control) */
-addEventListener('keydown',e=>{if(e.code==='Space'&&!isTyping()&&!e.target.closest('button,a,input,[role=button]')){e.preventDefault();if(!e.repeat)toggle();}});
+addEventListener('keydown',e=>{if(e.code==='Space'&&!isTyping()&&!e.target.closest('button,a,input:not([type=range]),video,[role=button]')&&!modal.classList.contains('open')){e.preventDefault();if(!e.repeat)toggle();}});
 /* shift+N / shift+P = next / previous track (plain letters stay free for the "slime" easter egg) */
 addEventListener('keydown',e=>{if(!e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||e.repeat||isTyping()||currentPage()==='quest.html')return;if(e.code==='KeyN'){e.preventDefault();bgNext();}else if(e.code==='KeyP'){e.preventDefault();bgPrev();}});
 disc.addEventListener('keydown',e=>{if(e.key==='Enter'||e.code==='Space'){e.preventDefault();toggle();}});
@@ -724,7 +724,7 @@ function snare(){ensureCtx();const t=actx.currentTime;const s=actx.createBufferS
 function stab(){ensureCtx();const t=actx.currentTime,ws=actx.createWaveShaper();ws.curve=distc(3);const lp=actx.createBiquadFilter();lp.type='lowpass';lp.frequency.setValueAtTime(2600,t);lp.frequency.exponentialRampToValueAtTime(500,t+.4);const g=actx.createGain();ws.connect(lp);lp.connect(g);g.connect(mix);[220,261.6,329.6].forEach(f=>{const o=actx.createOscillator();o.type='sawtooth';o.frequency.value=f;o.detune.value=(Math.random()*14-7);o.connect(ws);o.start(t);o.stop(t+.5);});env(g,t,.006,.5,.5);spike(.8);}
 function spike(amt){for(let i=0;i<levels.length;i++){levels[i]=Math.min(1,levels[i]+amt*(0.5+Math.random()*0.6));}}
 
-function isTyping(){const a=document.activeElement;return a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.isContentEditable);}
+function isTyping(){const a=document.activeElement;return a&&((a.tagName==='INPUT'&&!/^(range|checkbox|radio|button)$/.test(a.type))||a.tagName==='TEXTAREA'||a.isContentEditable);}
 
 /* SLIME SPLASH (replaces bells) */
 function slimeSplash(x,y){stab();if(x!=null)burst(x,y,18,'#8dff2b');snakeLunge();}
@@ -1546,7 +1546,7 @@ let seq='';addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey||isT
 
 /* ===================== FLESH-OUT FEATURES ===================== */
 /* TOASTS */
-function toast(msg,type){const wrap=document.getElementById('toasts');const el=document.createElement('div');el.className='toast'+(type?' '+type:'');el.textContent=msg;wrap.appendChild(el);requestAnimationFrame(()=>el.classList.add('show'));setTimeout(()=>{el.classList.remove('show');setTimeout(()=>el.remove(),350);},2600);}
+function toast(msg,type){const wrap=document.getElementById('toasts');const el=document.createElement('div');el.className='toast'+(type?' '+type:'');el.textContent=msg;while(wrap.children.length>2)wrap.firstChild.remove();wrap.appendChild(el);requestAnimationFrame(()=>el.classList.add('show'));setTimeout(()=>{el.classList.remove('show');setTimeout(()=>el.remove(),350);},2600);}
 
 /* MODAL — accessible dialog: moves focus in, traps Tab, restores focus on close */
 const modal=document.getElementById('modal'),modalContent=document.getElementById('modalContent');
@@ -1554,15 +1554,19 @@ let _modalOpener=null,_duckedRadio=false;
 const _focSel='a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 function _modalFocusable(){return Array.from(modal.querySelectorAll(_focSel)).filter(el=>el.offsetWidth||el.offsetHeight||el===document.activeElement);}
 function openModal(html){
-  _modalOpener=document.activeElement;
+  /* a dialog replacing another (merch → clip…) keeps the ORIGINAL opener — the current focus is inside
+     the content we're about to throw away */
+  if(!modal.classList.contains('open'))_modalOpener=document.activeElement;
   modalContent.innerHTML=html;
   const h=modalContent.querySelector('h2,h3');                 // label the dialog from its heading
   if(h){if(!h.id)h.id='sbModalTitle';modal.setAttribute('aria-labelledby',h.id);}else modal.removeAttribute('aria-labelledby');
   /* If this modal embeds a video (vault clip), duck the background radio so the two
      don't play over each other; remember it so we can resume on close. */
-  _duckedRadio=false;
-  if(modalContent.querySelector('iframe')&&bgIsPlaying()){_duckedRadio=true;if(bgMode==='yt')ytPause();else pauseLocal();}
+  if(!modalContent.querySelector('iframe')){if(_duckedRadio&&modal.classList.contains('open')){if(bgMode==='yt')ytPlay();else startAudio();}_duckedRadio=false;}
+  else if(bgIsPlaying()){_duckedRadio=true;if(bgMode==='yt')ytPause();else pauseLocal();}
   modal.classList.add('open');modal.setAttribute('aria-hidden','false');
+  document.documentElement.classList.add('modal-open');   // the page behind must not scroll
+  document.getElementById('modalBox').scrollTop=0;
   /* the dialog fades in (visibility transition), so the close button isn't focusable
      for a few frames — focus it the moment it actually becomes visible */
   let _ft=0;(function focusIn(){const mx=document.getElementById('modalX');
@@ -1571,8 +1575,9 @@ function openModal(html){
 }
 function closeModal(){
   modal.classList.remove('open');modal.setAttribute('aria-hidden','true');
+  document.documentElement.classList.remove('modal-open');
   modal.querySelectorAll('iframe').forEach(f=>f.remove());   /* a hidden YouTube embed keeps playing otherwise */
-  if(_modalOpener&&_modalOpener.focus){try{_modalOpener.focus();}catch(_){}}
+  if(_modalOpener&&_modalOpener.focus){try{_modalOpener.focus({preventScroll:true});}catch(_){}}
   _modalOpener=null;
   /* resume whatever the radio was playing before we ducked it for a video */
   if(_duckedRadio){_duckedRadio=false;if(bgMode==='yt')ytPlay();else startAudio();}
@@ -1645,7 +1650,7 @@ function wireTour(){const _tourBtn=document.getElementById('tourAlertBtn');if(_t
 const SHORTCUTS=[['Space','play / pause'],['Shift N','next track'],['Shift P','previous track'],['Esc','close popups'],['slime','secret burst'],['?','this menu']];
 function openHelp(){openModal(`<div class="mbody" style="padding-top:26px"><span class="kicker">controls</span><h3>shortcuts</h3><p>the whole site plays. tap the mark for a slime splash, follow the snake.</p><div class="klist">${SHORTCUTS.map(s=>`<div class="krow"><kbd>${s[0]}</kbd><span>${s[1]}</span></div>`).join('')}</div></div>`);}
 document.getElementById('helpbtn').onclick=openHelp;
-addEventListener('keydown',e=>{if(e.key==='?'&&!isTyping()&&!modal.classList.contains('open'))openHelp();});
+addEventListener('keydown',e=>{if(e.key==='?'&&!isTyping()&&!modal.classList.contains('open')&&currentPage()!=='quest.html')openHelp();});
 
 /* SHARE */
 function wireShare(){const _shareBtn=document.getElementById('shareBtn');if(_shareBtn)_shareBtn.onclick=async()=>{const data={title:'SLIME BY — official',text:'Delaware rap — green pressure, venom, motion.',url:location.href};try{track('share',{url:location.pathname});if(navigator.share){await navigator.share(data);}else{await navigator.clipboard.writeText(location.href);toast('link copied to clipboard ☑');}}catch(_){}};}
@@ -2047,13 +2052,33 @@ function setActiveNav(){const here=currentPage(),slug=currentSlug();
     if(on&&pageFromUrl(h)==='page.html'){const q=new URLSearchParams(h.split('#')[0].split('?')[1]||'');on=(q.get('p')||'')===slug;}
     a.classList.toggle('active',on);});}
 let _navBusy=false,_pendingNav=null,_curKey=navKey(location.href);
+/* SCROLL MEMORY — back/forward returns to where you were on that page (it always dumped you at the
+   top). Every history entry gets an id; its scroll position is remembered as you leave it. The
+   browser's own restoration is off while the page lives (it would yank the OLD page around behind
+   the wipe) and handed back on unload so a plain reload still keeps its place. */
+let _entry=(history.state&&history.state.sbk)||('e'+Date.now());const _scrollMem={};
+try{history.replaceState(Object.assign({},history.state,{sbk:_entry}),'');history.scrollRestoration='manual';}catch(_){}
+if(document.readyState!=='complete'){try{history.scrollRestoration='auto';addEventListener('load',()=>setTimeout(()=>{history.scrollRestoration='manual';},0),{once:true});}catch(_){}}
+addEventListener('pagehide',()=>{try{history.scrollRestoration='auto';}catch(_){}});
+addEventListener('pageshow',e=>{if(e.persisted)try{history.scrollRestoration='manual';}catch(_){}});
+/* PREFETCH — start fetching a page the moment a link is hovered / touched, so the swap is instant */
+const _pre=new Map();
+function fetchPage(url){const k=new URL(url,document.baseURI).href.split('#')[0],hit=_pre.get(k);
+  if(hit&&Date.now()-hit.t<60000)return hit.p;
+  const p=fetch(k,{credentials:'same-origin'}).then(r=>{if(!r.ok)throw 0;return r.text();});
+  p.catch(()=>_pre.delete(k));_pre.set(k,{p,t:Date.now()});return p;}
+function prefetchFrom(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||a.target==='_blank'||SB_PREVIEW)return;
+  const h=a.getAttribute('href');if(/^(https?:|mailto:|tel:|#)/i.test(h)||!/\.html(\?|#|$)/i.test(h)||pageFromUrl(h)===currentPage())return;
+  try{if(navigator.connection&&navigator.connection.saveData)return;}catch(_){}
+  fetchPage(h);}
+document.addEventListener('mouseover',prefetchFrom,{passive:true});document.addEventListener('touchstart',prefetchFrom,{passive:true});
 async function sbNavigate(url,push){
   /* a navigation requested mid-flight (e.g. back/forward during the wipe, or a fast
      second click) is remembered and run when the current one finishes — latest wins —
      so the URL and the rendered page can't drift apart. */
   if(_navBusy){_pendingNav={url,push};return;} _navBusy=true;
   let html;
-  try{const r=await fetch(url,{credentials:'same-origin'});if(!r.ok)throw 0;html=await r.text();}
+  try{html=await fetchPage(url);}
   catch(_){location.href=url;return;}
   let doc;try{doc=new DOMParser().parseFromString(html,'text/html');}catch(_){location.href=url;return;}
   const newMain=doc.getElementById('main')||doc.querySelector('main');
@@ -2063,12 +2088,15 @@ async function sbNavigate(url,push){
     /* always release the router (finally) — if any per-page init throws, the lock must
        still clear or every later in-app navigation would silently no-op for the session. */
     try{
+      setMenu(false);
       if(modal.classList.contains('open'))closeModal();   // Back/links with a modal up: don't leave it over the next page
       try{document.adoptNode(newMain);}catch(_){}
       curMain.replaceWith(newMain);
       if(!document.getElementById('sbBlocks')){const bc=document.createElement('div');bc.id='sbBlocks';newMain.appendChild(bc);}
       if(doc.title)document.title=doc.title;
-      if(push){try{history.pushState({sb:1},'',url);}catch(_){}}
+      _scrollMem[_entry]=scrollY;
+      if(push){_entry='e'+Date.now()+Math.random().toString(36).slice(2,6);try{history.pushState({sb:1,sbk:_entry},'',url);}catch(_){}}
+      else _entry=(history.state&&history.state.sbk)||_entry;
       _curKey=navKey(location.href);
       document.body.className=document.body.className.replace(/\bpage-\S+/g,'').trim();
       document.body.classList.add('page-'+currentPage().replace(/\.html$/,''));
@@ -2076,8 +2104,14 @@ async function sbNavigate(url,push){
       /* jump (not glide) to the top: html{scroll-behavior:smooth} would otherwise turn this into
          a smooth scroll racing the swap, and the new page could land mid-way down. The wipe
          covers the page at this moment, so an instant reset is invisible. */
-      try{const de=document.documentElement,sb=de.style.scrollBehavior;de.style.scrollBehavior='auto';scrollTo(0,0);de.style.scrollBehavior=sb;}catch(_){}
-      sbInitPage();
+      try{const de=document.documentElement,sb=de.style.scrollBehavior;de.style.scrollBehavior='auto';scrollTo(0,0);
+        sbInitPage();
+        const y=push?0:_scrollMem[_entry]||0,anchor=push&&location.hash.length>1&&!/join/.test(location.hash)&&document.getElementById(location.hash.slice(1));
+        if(anchor)anchor.scrollIntoView();else if(y)scrollTo(0,y);
+        de.style.scrollBehavior=sb;}catch(e){setTimeout(()=>{throw e;});}   // keep the router alive, but let error reporting see it
+      /* the link that was clicked may be gone with the old page: put keyboard + screen-reader users
+         at the start of the new one instead of back at the top of the document */
+      newMain.setAttribute('tabindex','-1');try{newMain.focus({preventScroll:true});}catch(_){}
       /* SPA pageview: the analytics tracker only logs one pageview at full load, so re-log
          (and reset per-page scroll/time) on every in-app navigation. No-op until consent. */
       try{if(typeof sbPageview==='function')sbPageview();}catch(_){}
