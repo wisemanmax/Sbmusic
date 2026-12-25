@@ -18,8 +18,16 @@ const server = http.createServer(async (req, res) => {
     if (p === '/') p = '/index.html';
     const file = normalize(join(ROOT, p));
     if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end('no'); }
-    res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream' });
-    res.end(await readFile(file));
+    const body = await readFile(file), type = MIME[extname(file)] || 'application/octet-stream';
+    // real hosts answer byte ranges, and a media element can't seek ahead of its buffer without them
+    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+    if (m) {
+      const a = +m[1], b = m[2] ? Math.min(+m[2], body.length - 1) : body.length - 1;
+      res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${b}/${body.length}` });
+      return res.end(body.subarray(a, b + 1));
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes' });
+    res.end(body);
   } catch { res.writeHead(404); res.end('404'); }
 });
 await new Promise(r => server.listen(0, r));
@@ -347,8 +355,10 @@ try {
     check('playlist: My Time catalog + Man Of My Word loaded in order', has.count > 1 && has.first === 'My Time' && has.last === 'Man Of My Word' && has.rows >= has.count, 'count='+has.count+' rows='+has.rows);
     const r = await page.evaluate(async () => {
       loadTrack(0, true);
-      await new Promise(s => setTimeout(s, 250));
+      // wait until the track can really be seeked — setting currentTime before that only raced the load
+      for (let i = 0; i < 50 && !(audio.readyState >= 2 && audio.currentTime > 0); i++) await new Promise(s => setTimeout(s, 100));
       audio.currentTime = 5;
+      await new Promise(s => audio.addEventListener('seeked', s, { once: true }));
       bgPrev();   // >3s in → restart the current song, don't change track
       await new Promise(s => setTimeout(s, 150));
       return { mode: bgMode, t: audio.currentTime, idx: trackIdx };
@@ -472,7 +482,7 @@ try {
     await page.route('**/rest/v1/subscribers**', r => r.fulfill({ status: 201, body: '' }));
     await page.goto(base + '/index.html', { waitUntil: 'load' });
     await page.waitForTimeout(600);
-    await page.evaluate(() => openJoinPopup());
+    await page.evaluate(() => { localStorage.removeItem('sb_joined'); openJoinPopup(); });   // the flag is shared with the join-form test above
     await page.waitForSelector('#jpGo', { timeout: 3000 });
     await page.fill('#jpEmail', 'fan@example.com');
     await page.click('#jpGo');

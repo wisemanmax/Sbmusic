@@ -19,6 +19,7 @@ function currentPage(){ const p=(location.pathname.split('/').pop()||'').toLower
 /* the host serves /lab as lab.html — normalise so page checks (lab, quest, active nav) still match */
 function SB_PAGE_EXT(p){ return /\.[a-z0-9]+$/.test(p)?p:p+'.html'; }
 function buildChrome(){
+  document.documentElement.classList.add('sb-js');      // styles.css hides the native cursor only under this
   if(document.getElementById('nav')) return;            // double-run / already-present guard
   const NAV=(window.SB_NAV&&window.SB_NAV.length)?window.SB_NAV:SB_NAV_FALLBACK;
   const here=currentPage();
@@ -53,6 +54,7 @@ function buildChrome(){
   <div class="flinks"><a href="privacy.html">privacy &amp; data</a> · <a href="privacy.html" data-track="privacy choices" onclick="if(window.sbConsent){window.sbConsent('reset');return false}">privacy choices</a></div>
 </footer>
 <div class="musicbar" id="musicbar">
+  <div class="mbprog" aria-hidden="true"><i id="mbprogfill"></i></div>
   <div class="disc" id="disc" style="background-image:url('assets/my-time-cover.jpg')" role="button" tabindex="0" aria-label="play / pause"></div>
   <div class="minfo"><div class="now">now playing</div><div class="stitle">Man Of My Word</div></div>
   <button class="mbtn" id="prevbtn" type="button" aria-label="previous track" title="previous">⏮</button>
@@ -61,7 +63,7 @@ function buildChrome(){
 </div>
 <button class="totop" id="totop" aria-label="back to top">↑</button>
 <button class="helpbtn" id="helpbtn" aria-label="keyboard shortcuts" title="keyboard shortcuts">?</button>
-<audio id="audio" preload="auto" crossorigin="anonymous"></audio>
+<audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
 <div id="ytbg" aria-hidden="true"></div>
 <div id="toasts" aria-live="polite"></div>
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-hidden="true">
@@ -123,7 +125,10 @@ function hideLoader(){const l=document.getElementById('loader');if(l)l.classList
    interaction start the music — armKick() does it for a tap anywhere, while a click straight on a
    transport control is handled by that control. If the visitor explicitly paused on a previous
    page (saved state, not a resume), stay paused until they ask for it. */
-window.addEventListener('load',()=>{setTimeout(hideLoader,400); if(!/[?&]preview\b/.test(location.search)){ try{ensureCtx();}catch(_){} if(!_hadAudioState||_resumeWanted){try{armKick();}catch(_){}} }});
+window.addEventListener('load',()=>{setTimeout(hideLoader,400);
+  /* buffer the song once the page itself is in — not in competition with it, and not at all on Save-Data */
+  try{if(!(navigator.connection&&navigator.connection.saveData))audio.preload='auto';}catch(_){}
+  if(!/[?&]preview\b/.test(location.search)){ try{ensureCtx();}catch(_){} if(!_hadAudioState||_resumeWanted){try{armKick();}catch(_){}} }});
 setTimeout(hideLoader,2600); /* safety: never let the loader trap the page */
 (()=>{const el=document.getElementById('vcount');let n=parseInt(localStorage.getItem('sb_visits')||'0',10);if(!n||isNaN(n))n=690+Math.floor(Math.random()*9000);if(!sessionStorage.getItem('sb_counted')){n++;try{localStorage.setItem('sb_visits',n);sessionStorage.setItem('sb_counted','1');}catch(_){}}if(el)el.textContent=String(n).padStart(6,'0');})();
 
@@ -134,6 +139,19 @@ const burger=document.getElementById('burger');
 function setMenu(open){nav.classList.toggle('open',open);burger.setAttribute('aria-expanded',open?'true':'false');}
 burger.onclick=()=>setMenu(!nav.classList.contains('open'));
 document.querySelectorAll('.navlinks a').forEach(a=>a.onclick=()=>setMenu(false));
+/* collapse to the burger when the links don't fit on one line — measured, not a fixed breakpoint,
+   because custom pages from the admin add links (see .nav-compact in styles.css) */
+function fitNav(){
+  const h=document.documentElement;h.classList.remove('nav-compact');
+  const logo=nav.querySelector('.logo'),menu=document.getElementById('navmenu');
+  const cs=getComputedStyle(nav),room=nav.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+  const compact=innerWidth<=820||logo.scrollWidth+menu.scrollWidth+28>room;
+  h.classList.toggle('nav-compact',compact);
+  if(!compact)setMenu(false);
+}
+fitNav();
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{fitNav();fitMarquee();}).catch(()=>{});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&nav.classList.contains('open')){setMenu(false);burger.focus();}});
 addEventListener('click',e=>{if(nav.classList.contains('open')&&!e.target.closest('#nav'))setMenu(false);});
 
 /* Active nav link is set per-page in buildChrome() (multi-page site). */
@@ -142,7 +160,18 @@ addEventListener('click',e=>{if(nav.classList.contains('open')&&!e.target.closes
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 /* MARQUEE */
-function renderMarquee(words){const tr=document.getElementById('track');if(!tr)return;let mh='';for(let r=0;r<2;r++){(words||[]).forEach(w=>mh+=`<span>${esc(w)}</span><span>✦</span>`)}tr.innerHTML=mh;}
+/* The loop slides the track by exactly half its width, so each half has to be at least as wide as
+   the viewport or a blank green gap scrolls through (it did on every screen past ~1420px). Repeat
+   the words until a half covers the screen, and scale the duration so the speed never changes. */
+let _mqWords=[];
+function renderMarquee(words){const tr=document.getElementById('track');if(!tr)return;_mqWords=words||[];
+  const one=_mqWords.map(w=>`<span>${esc(w)}</span><span aria-hidden="true">✦</span>`).join('');
+  tr.innerHTML=one;if(!one)return;
+  const w=tr.scrollWidth||1,k=Math.min(12,Math.max(1,Math.ceil(innerWidth/w)));
+  const copy=`<div aria-hidden="true" style="display:contents">${one}</div>`;
+  tr.innerHTML=one+copy.repeat(k*2-1);
+  tr.style.setProperty('--mq-t',(w*k/64).toFixed(1)+'s');}
+function fitMarquee(){if(_mqWords.length)renderMarquee(_mqWords);}
 
 /* REVEAL */
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.12});
@@ -166,6 +195,10 @@ placeCursor(mx,my);
    part of the "sluggish cursor" on desktop. */
 let _mouseMoved=false,heroInnerEl=null;
 addEventListener('mousemove',e=>{mx=e.clientX;my=e.clientY;placeCursor(mx,my);_mouseMoved=true;},{passive:true});
+/* over an <iframe> or outside the window we get no moves — hide the ring instead of leaving it frozen */
+document.documentElement.addEventListener('mouseleave',()=>cursor.classList.add('off'));
+document.documentElement.addEventListener('mouseenter',()=>cursor.classList.remove('off'));
+document.addEventListener('mouseover',e=>cursor.classList.toggle('off',e.target.tagName==='IFRAME'));
 document.addEventListener('mouseover',e=>{if(e.target.closest(hoverEls))cursor.classList.add('big')});
 document.addEventListener('mouseout',e=>{if(e.target.closest(hoverEls))cursor.classList.remove('big')});
 const tcv=document.getElementById('trail'),tctx=tcv.getContext('2d');
@@ -264,7 +297,16 @@ function burst(x,y,n,c){if(sbReduceMotion)return;for(let i=0;i<n;i++){const a=Ma
 function sizeTrail(){tcv.width=innerWidth;tcv.height=innerHeight;}sizeTrail();
 
 /* AUDIO GRAPH */
-const audio=document.getElementById('audio');audio.volume=.55;
+const audio=document.getElementById('audio');
+/* `vol` is the one source of truth for loudness. iOS ignores writes to audio.volume (it always
+   reads back 1), which left the volume slider dead on every iPhone — there we apply it through a
+   gain node on the element's path instead (elGain, see connectMedia). */
+let vol=.55,elGain=null;
+function volLocked(){return Math.abs(audio.volume-vol)>.01;}
+function setVol(v){vol=Math.max(0,Math.min(1,v));try{audio.volume=vol;}catch(_){}
+  if(elGain)elGain.gain.value=volLocked()?vol:1;syncLabVolume();if(typeof ytPlayer!=='undefined'&&ytPlayer&&ytReady){try{ytPlayer.setVolume(Math.round(vol*100));}catch(_){}}}
+try{audio.volume=vol;}catch(_){}
+if(volLocked())vol=1;   // hardware buttons already set the level there — don't start it quieter than before
 /* ── LOCAL PLAYLIST ──
    The player spins Slime By's own catalog: the "My Time" tracks in order, then the signature
    "Man Of My Word", then it loops. Prev/next cycle these; a track that fails to load (e.g. a
@@ -279,17 +321,20 @@ const audio=document.getElementById('audio');audio.volume=.55;
    and is flagged so the UI can badge it. */
 const MYTIME_SPOTIFY='https://open.spotify.com/album/5RickWrPNRszADHSzJJYUc';
 const SB_APPLE='https://music.apple.com/us/artist/slime-by/1542729349';
+/* `dur` is the real runtime, written in so the track lists don't have to open every MP3 just to
+   print a length. Leave it off a new track and it gets probed (loadTrackDurations). */
 const LOCAL_TRACKS=[
-  {src:'assets/mp3 my time/1) My Time.mp3',                  title:'My Time',                    spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
-  {src:'assets/mp3 my time/2) Turn This Up.mp3',             title:'Turn This Up',               spotify:'https://open.spotify.com/album/2yiGZO9RmY8ql8h1OtManp', apple:SB_APPLE},
-  {src:'assets/mp3 my time/3) Blowing Up ft SmokesAlot.mp3', title:'Blowing Up (ft. SmokesAlot)',spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
-  {src:'assets/mp3 my time/5) Money like this .mp3',         title:'Money Like This',            spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
-  {src:'assets/mp3 my time/5)Flip .mp3',                     title:'Flip',                       spotify:'https://open.spotify.com/album/5zZBRNMJqFr6hBpB6cjfyI', apple:SB_APPLE},
-  {src:'assets/mp3 my time/7) High As It Gets .mp3',         title:'High As It Gets',            spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
-  {src:'assets/mp3 my time/8)Blitz FT junad.mp3',            title:'Blitz (ft. Junad)',          spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
-  {src:'assets/mp3 my time/9) BlackOut .mp3',                title:'BlackOut',                   spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
-  {src:'assets/mp3 my time/10) Loosing Me .mp3',             title:'Loosing Me',                 spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
-  {src:'assets/man-of-my-word.mp3',                          title:'Man Of My Word',             preview:true},
+  {src:'assets/mp3 my time/1) My Time.mp3',                  title:'My Time', dur:'1:14', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
+  {src:'assets/mp3 my time/2) Turn This Up.mp3',             title:'Turn This Up', dur:'1:58', spotify:'https://open.spotify.com/album/2yiGZO9RmY8ql8h1OtManp', apple:SB_APPLE},
+  {src:'assets/mp3 my time/3) Blowing Up ft SmokesAlot.mp3', title:'Blowing Up (ft. SmokesAlot)', dur:'2:16', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
+  {src:'assets/mp3 my time/3) NightTime.mp3',                title:'NightTime', dur:'2:05', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
+  {src:'assets/mp3 my time/5) Money like this .mp3',         title:'Money Like This', dur:'1:54', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
+  {src:'assets/mp3 my time/5)Flip .mp3',                     title:'Flip', dur:'1:40', spotify:'https://open.spotify.com/album/5zZBRNMJqFr6hBpB6cjfyI', apple:SB_APPLE},
+  {src:'assets/mp3 my time/7) High As It Gets .mp3',         title:'High As It Gets', dur:'1:32', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
+  {src:'assets/mp3 my time/8)Blitz FT junad.mp3',            title:'Blitz (ft. Junad)', dur:'2:33', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
+  {src:'assets/mp3 my time/9) BlackOut .mp3',                title:'BlackOut', dur:'2:08', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
+  {src:'assets/mp3 my time/10) Loosing Me .mp3',             title:'Loosing Me', dur:'2:10', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
+  {src:'assets/man-of-my-word.mp3',                          title:'Man Of My Word', dur:'2:15', preview:true},
 ];
 let trackIdx=0;
 function curTrack(){return LOCAL_TRACKS[trackIdx]||LOCAL_TRACKS[0];}
@@ -308,11 +353,11 @@ let labRate=0.80,labRev=0.30,labRoom=0.55;
    destroyed and playback simply continues across pages. We still persist transport
    (position / volume / play state) so a hard reload picks up where it left off. */
 const SB_AUDIO_KEY='sb_audio',SB_LAB_KEY='sb_lab';let _seekTo=null,_resumeWanted=false,_hadAudioState=false;
-try{const s=JSON.parse(sessionStorage.getItem(SB_AUDIO_KEY)||'null');if(s){_hadAudioState=true;if(typeof s.vol==='number')audio.volume=s.vol;if(typeof s.t==='number'&&isFinite(s.t))_seekTo=s.t;_resumeWanted=!!s.playing;if(typeof s.idx==='number')trackIdx=s.idx;}}catch(_){}
+try{const s=JSON.parse(sessionStorage.getItem(SB_AUDIO_KEY)||'null');if(s){_hadAudioState=true;if(typeof s.vol==='number'){vol=Math.max(0,Math.min(1,s.vol));try{audio.volume=vol;}catch(_){}}if(typeof s.t==='number'&&isFinite(s.t))_seekTo=s.t;_resumeWanted=!!s.playing;if(typeof s.idx==='number')trackIdx=s.idx;}}catch(_){}
 trackIdx=Math.max(0,Math.min(trackIdx|0,LOCAL_TRACKS.length-1));   // keep a restored index in range
 try{audio.src=trackUrl(curTrack());}catch(_){}                      // engage the current track (markup has no src now)
 try{const l=JSON.parse(sessionStorage.getItem(SB_LAB_KEY)||'null');if(l){if(typeof l.rate==='number')labRate=l.rate;if(typeof l.rev==='number')labRev=l.rev;if(typeof l.room==='number')labRoom=l.room;}}catch(_){}
-function saveAudioState(){try{sessionStorage.setItem(SB_AUDIO_KEY,JSON.stringify({t:curTime()||0,vol:audio.volume,playing:!localPaused(),idx:trackIdx}));}catch(_){}}
+function saveAudioState(){try{sessionStorage.setItem(SB_AUDIO_KEY,JSON.stringify({t:curTime()||0,vol,playing:!localPaused(),idx:trackIdx}));}catch(_){}}
 function saveLabState(){try{sessionStorage.setItem(SB_LAB_KEY,JSON.stringify({rate:labRate,rev:labRev,room:labRoom}));}catch(_){}}
 addEventListener('pagehide',saveAudioState);addEventListener('beforeunload',saveAudioState);
 /* The <audio> element itself ALWAYS plays at normal speed. The lab's slow / nightcore bend is
@@ -326,7 +371,7 @@ function ensureCtx(){if(!actx){try{
     actx=new(window.AudioContext||window.webkitAudioContext)();
     analyser=actx.createAnalyser();analyser.fftSize=128;analyser.smoothingTimeConstant=.82;
     mix=actx.createGain();mix.gain.value=.9;
-    labGain=actx.createGain();labGain.gain.value=audio.volume;labGain.connect(mix);   // the lab engine's bent copy joins the same chain
+    labGain=actx.createGain();labGain.gain.value=vol;labGain.connect(mix);   // the lab engine's bent copy joins the same chain
     shaper=actx.createWaveShaper();shaper.oversample='2x';/* curve=null => clean passthrough; rage swaps in distortion */
     dry=actx.createGain();dry.gain.value=1;
     conv=actx.createConvolver();
@@ -358,7 +403,7 @@ function applyAudioFx(){if(!actx)return;const t=actx.currentTime;
 /* Switch the live track between the two players. The site plays normal everywhere;
    only the lab page swaps in its slowed + reverb bend. */
 function applyNormalFx(){labExit();userRate=1.0;revAmt=0;applyAudioFx();}
-function connectMedia(){if(graphReady)return;ensureCtx();try{srcNode=actx.createMediaElementSource(audio);srcNode.connect(mix);graphReady=true;}catch(e){}}
+function connectMedia(){if(graphReady)return;ensureCtx();try{srcNode=actx.createMediaElementSource(audio);elGain=actx.createGain();elGain.gain.value=volLocked()?vol:1;srcNode.connect(elGain);elGain.connect(mix);graphReady=true;}catch(e){}}
 /* ===================== LAB ENGINE — slowed + reverb that works in every browser =====================
    The lab used to bend the shared <audio> element (playbackRate + preservesPitch, routed through
    createMediaElementSource into the convolver). WebKit — desktop Safari and EVERY browser on an
@@ -380,7 +425,7 @@ function curDur(){return labLive&&labBuf?labBuf.duration:audio.duration;}
 function localPaused(){return labOn?!(labPlaying||!audio.paused):audio.paused;}
 function pauseLocal(){if(labOn)labPause();try{audio.pause();}catch(_){}setUI(false);}
 function seekLocal(t){t=Math.max(0,t||0);if(labLive){labPos=labBuf?Math.min(t,Math.max(0,labBuf.duration-0.05)):t;if(labPlaying)labStart();else renderTransport(labPos,curDur());}else{try{audio.currentTime=t;}catch(_){}}}
-function syncLabVolume(){if(labGain&&actx)labGain.gain.setTargetAtTime(audio.volume,actx.currentTime,0.02);}
+function syncLabVolume(){if(labGain&&actx)labGain.gain.setTargetAtTime(vol,actx.currentTime,0.02);}
 /* decodeAudioData: promise form where it exists, callback form on older WebKit */
 function labDecode(ab){return new Promise((res,rej)=>{try{const p=actx.decodeAudioData(ab,res,rej);if(p&&p.then)p.then(res,rej);}catch(e){rej(e);}});}
 function labLoad(url){
@@ -463,7 +508,7 @@ function startAudio(){if(bgMode==='yt'&&ytPlayer&&ytReady){try{ytPlayer.pauseVid
 let _lastPlayTrk=0;
 /* analytics: count a play only once it actually started (a blocked autoplay is not a play); dedupe rapid re-entries (button double-fire / kick race) */
 function notePlay(pos){const _n=Date.now();if(_n-_lastPlayTrk>1200&&pos<1.5){_lastPlayTrk=_n;track('play',{track:localTitle()});}}
-function setUI(on){playing=on;const ic=on?'❚❚':'▶';if(pbtn)pbtn.textContent=ic;if(pwplay)pwplay.textContent=ic;if(disc)disc.classList.toggle('spin',on);if(musicbar)musicbar.classList.toggle('open',on);const sp=document.getElementById('srPlay');if(sp)sp.textContent=on?'❚❚ pause':'▶ play';const sa=document.getElementById('srArt');if(sa)sa.classList.toggle('spin',on);const pw=document.querySelector('.playerwin');if(pw)pw.classList.toggle('live',on);updateNowPlaying();}
+function setUI(on){playing=on;const ic=on?'❚❚':'▶';if(pbtn)pbtn.textContent=ic;if(pwplay)pwplay.textContent=ic;if(disc)disc.classList.toggle('spin',on);if(musicbar)musicbar.classList.toggle('open',on);const sp=document.getElementById('srPlay');if(sp)sp.textContent=on?'❚❚ pause':'▶ play';const sa=document.getElementById('srArt');if(sa)sa.classList.toggle('spin',on);const pw=document.querySelector('.playerwin');if(pw)pw.classList.toggle('live',on);updateNowPlaying();syncMediaSession();}
 /* any manual play/pause means the user has taken control — don't let a later modal
    close auto-resume against that choice (clears the video-duck resume intent). */
 function toggle(){_duckedRadio=false;if(bgMode==='yt'){if(ytIsPlaying())ytPause();else ytPlay();return;}if(localPaused())startAudio();else pauseLocal();}
@@ -529,15 +574,16 @@ function updateNowPlaying(){
   const srw=document.querySelector('.srwrap');if(srw)srw.classList.toggle('is-preview',!!t.preview);
 }
 function loadYTApi(){if(window.YT&&window.YT.Player){initYT();return;}if(_ytApiLoading)return;_ytApiLoading=true;const prev=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=function(){try{if(prev)prev();}catch(_){}initYT();};const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);}
-function initYT(){if(ytPlayer||!BG_PLAYLIST||!document.getElementById('ytbg'))return;try{ytPlayer=new YT.Player('ytbg',{width:'200',height:'120',host:'https://www.youtube-nocookie.com',playerVars:{listType:'playlist',list:BG_PLAYLIST,autoplay:0,controls:0,disablekb:1,fs:0,modestbranding:1,playsinline:1,rel:0,loop:1},events:{onReady:()=>{ytReady=true;try{ytPlayer.setVolume(Math.round(audio.volume*100));}catch(_){}if(ytWantPlay){ytWantPlay=false;ytPlay();}},onStateChange:onYTState}});}catch(_){}}
+function initYT(){if(ytPlayer||!BG_PLAYLIST||!document.getElementById('ytbg'))return;try{ytPlayer=new YT.Player('ytbg',{width:'200',height:'120',host:'https://www.youtube-nocookie.com',playerVars:{listType:'playlist',list:BG_PLAYLIST,autoplay:0,controls:0,disablekb:1,fs:0,modestbranding:1,playsinline:1,rel:0,loop:1},events:{onReady:()=>{ytReady=true;try{ytPlayer.setVolume(Math.round(vol*100));}catch(_){}if(ytWantPlay){ytWantPlay=false;ytPlay();}},onStateChange:onYTState}});}catch(_){}}
 function onYTState(e){const Y=window.YT&&YT.PlayerState;if(!Y)return;if(e.data===Y.PLAYING){if(bgMode!=='yt'){bgMode='yt';if(labOn)labPause();try{audio.pause();}catch(_){}}setUI(true);updateBgTitle();}else if(e.data===Y.PAUSED){if(bgMode==='yt')setUI(false);}}
-function ytPlay(){if(!BG_PLAYLIST)return;if(!ytPlayer){ytWantPlay=true;loadYTApi();return;}if(!ytReady){ytWantPlay=true;return;}if(labOn)labPause();try{audio.pause();}catch(_){}bgMode='yt';try{ytPlayer.setVolume(Math.round(audio.volume*100));ytPlayer.playVideo();}catch(_){}setUI(true);updateBgTitle();}
+function ytPlay(){if(!BG_PLAYLIST)return;if(!ytPlayer){ytWantPlay=true;loadYTApi();return;}if(!ytReady){ytWantPlay=true;return;}if(labOn)labPause();try{audio.pause();}catch(_){}bgMode='yt';try{ytPlayer.setVolume(Math.round(vol*100));ytPlayer.playVideo();}catch(_){}setUI(true);updateBgTitle();}
 function ytPause(){if(ytPlayer&&ytReady){try{ytPlayer.pauseVideo();}catch(_){}}setUI(false);}
 /* Move through the LOCAL playlist (wraps both ends). The signature track + the "My Time"
    catalog ARE the radio now — the prev/next buttons cycle the songs the artist uploaded. */
 function loadTrack(i,autoplay){
   const n=LOCAL_TRACKS.length;trackIdx=((i%n)+n)%n;
   const wantPlay=(autoplay==null)?(playing||!localPaused()):autoplay;
+  _seekTo=null;   // a saved resume position belongs to the track it was saved on, not the one being picked now
   try{audio.src=trackUrl(curTrack());audio.load();}catch(_){}
   labDrop();   // the lab's decoded copy (if any) was the old song
   updateBgTitle();saveAudioState();
@@ -620,13 +666,50 @@ function fmt(s){if(!isFinite(s))return'0:00';const m=Math.floor(s/60),x=Math.flo
 /* progress / time labels are looked up by id each tick so they always target the
    current page's player (the player UI lives inside <main>, which is swapped on nav). */
 audio.addEventListener('loadedmetadata',()=>{const d=fmt(audio.duration);const pwdur=document.getElementById('pwdur');if(pwdur)pwdur.textContent=d;const sd=document.getElementById('srDur');if(sd)sd.textContent=d;if(_seekTo!=null&&isFinite(audio.duration)){try{audio.currentTime=Math.max(0,Math.min(_seekTo,audio.duration-0.25));}catch(_){}_seekTo=null;}});
-function renderTransport(cur,dur){const c=fmt(cur),pct=(cur/dur*100||0)+'%';const pwcur=document.getElementById('pwcur'),pwfill=document.getElementById('pwprogfill');if(pwcur)pwcur.textContent=c;if(pwfill)pwfill.style.width=pct;const sc=document.getElementById('srCur'),sf=document.getElementById('srProgFill');if(sc)sc.textContent=c;if(sf)sf.style.width=pct;const sd=document.getElementById('srDur');if(sd&&isFinite(dur)&&dur>0)sd.textContent=fmt(dur);}
-audio.addEventListener('timeupdate',()=>{if(!labLive)renderTransport(audio.currentTime,audio.duration);});   // while the lab's copy is live, its own ticker draws the transport
+function renderTransport(cur,dur){if(_scrub==null)paintTransport(cur,dur);}   // hands off the bar while it's being dragged
+function paintTransport(cur,dur){document.querySelectorAll('.pwprog,.srprog').forEach(b=>{if(isFinite(dur)&&dur>0){b.setAttribute('aria-valuemax',Math.round(dur));b.setAttribute('aria-valuenow',Math.round(cur));b.setAttribute('aria-valuetext',fmt(cur)+' of '+fmt(dur));}});const c=fmt(cur),pct=(cur/dur*100||0)+'%';const mb=document.getElementById('mbprogfill');if(mb)mb.style.transform='scaleX('+Math.min(1,cur/dur||0)+')';const pwcur=document.getElementById('pwcur'),pwfill=document.getElementById('pwprogfill');if(pwcur)pwcur.textContent=c;if(pwfill)pwfill.style.width=pct;const sc=document.getElementById('srCur'),sf=document.getElementById('srProgFill');if(sc)sc.textContent=c;if(sf)sf.style.width=pct;const sd=document.getElementById('srDur');if(sd&&isFinite(dur)&&dur>0)sd.textContent=fmt(dur);}
+audio.addEventListener('timeupdate',()=>{if(!labLive)renderTransport(audio.currentTime,audio.duration);});
+/* SEEK BARS (music player + lab) — click, drag/touch-scrub, and a real slider for keyboards and
+   screen readers. While a finger is down the bar follows the finger; the song jumps on release
+   (seeking on every move would restart the lab's decoded copy dozens of times a second). */
+let _scrub=null;
+function wireSeek(el){if(!el)return;
+  el.tabIndex=0;el.setAttribute('role','slider');el.setAttribute('aria-label','seek');el.setAttribute('aria-valuemin','0');
+  const at=e=>{const r=el.getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));};
+  const ok=()=>{const d=curDur();return isFinite(d)&&d>0;};
+  el.onpointerdown=e=>{if(e.button||!ok())return;_scrub=at(e);el.classList.add('scrubbing');try{el.setPointerCapture(e.pointerId);}catch(_){}paintTransport(_scrub*curDur(),curDur());};
+  el.onpointermove=e=>{if(_scrub==null||!el.classList.contains('scrubbing'))return;_scrub=at(e);paintTransport(_scrub*curDur(),curDur());};
+  const end=commit=>()=>{if(_scrub==null)return;const f=_scrub;_scrub=null;el.classList.remove('scrubbing');if(ok()){if(commit)seekLocal(f*curDur());else renderTransport(curTime(),curDur());}};
+  el.onpointerup=end(true);el.onpointercancel=end(false);
+  el.onkeydown=e=>{if(!ok())return;const d=curDur(),t=curTime(),k=e.key;
+    const to=k==='ArrowRight'||k==='ArrowUp'?t+5:k==='ArrowLeft'||k==='ArrowDown'?t-5:k==='PageUp'?t+15:k==='PageDown'?t-15:k==='Home'?0:k==='End'?d-1:null;
+    if(to==null)return;e.preventDefault();seekLocal(Math.max(0,Math.min(d-.5,to)));};
+}   // while the lab's copy is live, its own ticker draws the transport
 /* BACK TO TOP */
 const totop=document.getElementById('totop');totop.onclick=()=>scrollTo({top:0,behavior:'smooth'});
 addEventListener('scroll',()=>totop.classList.toggle('show',scrollY>600),{passive:true});
+/* LOCK SCREEN / headphone / media-key controls (Media Session) — title + cover on the phone's lock
+   screen, and prev / next / seek that work with the tab in the background. */
+const MS=('mediaSession' in navigator)?navigator.mediaSession:null;
+let _msArt='';
+function syncMediaSession(){if(!MS||bgMode==='yt')return;try{
+  const t=curTrack();const art=new URL(_msArt||'assets/my-time-cover.jpg',document.baseURI).href;
+  if(typeof MediaMetadata==='function'&&(!MS.metadata||MS.metadata.title!==t.title||MS.metadata.artwork[0].src!==art))
+    MS.metadata=new MediaMetadata({title:t.title,artist:'Slime By',album:t.preview?'next album — preview':'My Time',artwork:[{src:art,sizes:'900x900'}]});
+  MS.playbackState=playing?'playing':'paused';
+  const d=curDur();if(MS.setPositionState&&isFinite(d)&&d>0)MS.setPositionState({duration:d,position:Math.min(d,Math.max(0,curTime())),playbackRate:labLive?userRate:1});
+}catch(_){}}
+if(MS){const on=(a,f)=>{try{MS.setActionHandler(a,f);}catch(_){}};
+  on('play',()=>{if(localPaused())startAudio();});on('pause',()=>{_duckedRadio=false;pauseLocal();});
+  on('previoustrack',()=>bgPrev());on('nexttrack',()=>bgNext());
+  on('seekbackward',e=>seekLocal(curTime()-((e&&e.seekOffset)||10)));on('seekforward',e=>seekLocal(Math.min((curDur()||1)-.5,curTime()+((e&&e.seekOffset)||10))));
+  on('seekto',e=>{if(e&&e.seekTime!=null)seekLocal(e.seekTime);});
+  audio.addEventListener('seeked',syncMediaSession);audio.addEventListener('loadedmetadata',syncMediaSession);
+}
 /* SPACEBAR = play/pause (when not typing / not on a control) */
-addEventListener('keydown',e=>{if(e.code==='Space'&&!isTyping()&&!e.target.closest('button,a,input,[role=button]')){e.preventDefault();toggle();}});
+addEventListener('keydown',e=>{if(e.code==='Space'&&!isTyping()&&!e.target.closest('button,a,input,[role=button]')){e.preventDefault();if(!e.repeat)toggle();}});
+/* shift+N / shift+P = next / previous track (plain letters stay free for the "slime" easter egg) */
+addEventListener('keydown',e=>{if(!e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||e.repeat||isTyping()||currentPage()==='quest.html')return;if(e.code==='KeyN'){e.preventDefault();bgNext();}else if(e.code==='KeyP'){e.preventDefault();bgPrev();}});
 disc.addEventListener('keydown',e=>{if(e.key==='Enter'||e.code==='Space'){e.preventDefault();toggle();}});
 
 /* SYNTH */
@@ -1104,7 +1187,7 @@ function setupCulling(){
 }
 
 /* ---------- ONE debounced resize handler for every canvas + the snake pit ---------- */
-let _rzT;addEventListener('resize',()=>{clearTimeout(_rzT);_rzT=setTimeout(()=>{sizeTrail();sizeSnake();buildSnakes();resizeAll();refreshScrollMax();},150);});
+let _rzT;addEventListener('resize',()=>{clearTimeout(_rzT);_rzT=setTimeout(()=>{fitNav();fitMarquee();sizeTrail();sizeSnake();buildSnakes();resizeAll();refreshScrollMax();},150);});
 function rg(ctx,w){const g=ctx.createLinearGradient(0,0,w,0);g.addColorStop(0,'#ff1f2e');g.addColorStop(.5,'#9b3cff');g.addColorStop(1,'#8dff2b');return g;}
 let levels=new Array(64).fill(0);
 function updateLevels(t){if((graphReady||labLive)&&playing&&analyser&&bgMode==='local'){analyser.getByteFrequencyData(freq);for(let i=0;i<levels.length;i++)levels[i]+=(freq[i%freq.length]/255-levels[i])*.4;}else{for(let i=0;i<levels.length;i++){const b=.14+.12*Math.sin(t*.0013+i*.35)+.09*Math.sin(t*.0026+i*.7);levels[i]+=(Math.max(0,b)-levels[i])*.08;}}}
@@ -1350,28 +1433,31 @@ async function flushPending(){if(typeof sbSubscribe!=='function')return;const a=
   const added=pendingGet().filter(x=>!a.some(y=>same(x,y)));
   pendingSet(keep.concat(added));}
 let _joining=false;
-async function signbook(ids){
-  if(_joining)return;   // a double-tap must not send two inserts
-  /* ids lets a second form (e.g. the inline homepage capture) reuse this exact flow with
-     its own field ids; defaults are the connect-page form. phone is optional. */
-  ids=ids||{};
-  const e=document.getElementById(ids.email||'gemail'),p=document.getElementById(ids.phone||'gphone'),note=document.getElementById(ids.note||'joinnote'),consent=document.getElementById(ids.consent||'gconsent');
-  if(!e||!note)return;
+function hasJoined(){try{return!!localStorage.getItem('sb_joined');}catch(_){return false;}}
+/* The ONE sign-up flow — connect page, home band, first-visit popup and the merch "notify me" all
+   come through here, so consent, validation, the double-tap guard, the retry queue, analytics and
+   the "already in" flag can't drift between them. Resolves 'ok' | 'queued' | null (not sent). */
+async function joinSlime(f){
+  if(_joining)return null;   // a double-tap must not send two inserts
+  const e=f.email,p=f.phone,note=f.note,consent=f.consent;
+  if(!e||!note)return null;
+  const bad=(msg,el)=>{note.textContent='✗ '+msg;note.classList.add('bad');[e,p].forEach(x=>x&&x.removeAttribute('aria-invalid'));if(el){if(el!==consent)el.setAttribute('aria-invalid','true');el.focus();}return null;};
+  note.setAttribute('role','status');
   const ev=e.value.trim(),pv=p?p.value.trim():'',digits=pv.replace(/[^\d]/g,'');
-  const emailOk=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ev);
-  const phoneOk=pv===''||digits.length>=10;
-  if(!emailOk){note.textContent='✗ enter a valid email';note.classList.add('bad');e.focus();return;}
-  if(!phoneOk){note.textContent='✗ enter a valid phone, or leave it blank';note.classList.add('bad');if(p)p.focus();return;}
-  if(consent&&!consent.checked){note.textContent='✗ tick the box to opt in first';note.classList.add('bad');consent.focus();return;}
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ev))return bad('enter a valid email',e);
+  if(pv!==''&&(digits.length<10||digits.length>15))return bad('enter a valid phone, or leave it blank',p);
+  if(consent&&!consent.checked)return bad('tick the box to opt in first',consent);
   const gotPhone=digits.length>=10;
+  [e,p].forEach(x=>x&&x.removeAttribute('aria-invalid'));
   note.classList.remove('bad');note.textContent='… adding you to the slime';
-  /* report the REAL outcome instead of always claiming success */
-  let ok=false;_joining=true;
+  let ok=false;_joining=true;if(f.btn)f.btn.disabled=true;
   try{ if(typeof sbSubscribe==='function') ok=await sbSubscribe(ev,gotPhone?digits:''); }catch(_){ ok=false; }
-  finally{ _joining=false; }
+  finally{ _joining=false;if(f.btn)f.btn.disabled=false; }
   e.value='';if(p)p.value='';if(consent)consent.checked=false;
+  try{localStorage.setItem('sb_joined','1');}catch(_){}      // in (or queued) — stop asking
+  /* report the REAL outcome instead of always claiming success */
   if(ok){
-    track('join',{sms:gotPhone});
+    track('join',{sms:gotPhone,from:f.from||'page'});
     note.textContent=gotPhone?'✓ you in — email + SMS. welcome to the slime ☠':'✓ you in — welcome to the slime ☠';
     toast('☠ welcome to the slime');flushPending();
   }else{
@@ -1380,7 +1466,16 @@ async function signbook(ids){
     note.textContent='✓ saved — we’ll add you when the connection’s back ☠';
     toast('saved — sync pending');
   }
-  burst(innerWidth/2,innerHeight*.7,20,'#8dff2b');snakeLunge();
+  burst(innerWidth/2,innerHeight*.6,20,'#8dff2b');snakeLunge();
+  return ok?'ok':'queued';
+}
+/* the forms in the page markup call this; ids lets a second form (e.g. the inline homepage capture)
+   pass its own field ids — defaults are the connect-page form. phone is optional. */
+function signbook(ids){
+  ids=ids||{};const g=id=>document.getElementById(id);
+  const email=g(ids.email||'gemail');
+  return joinSlime({email,phone:g(ids.phone||'gphone'),note:g(ids.note||'joinnote'),consent:g(ids.consent||'gconsent'),
+    btn:email&&email.parentElement.querySelector('button'),from:ids.email?'home':'connect'});
 }
 
 /* the join rows aren't <form>s — let Enter in a field press that row's join button */
@@ -1404,47 +1499,43 @@ function openJoinPopup(){
       <input id="jpPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+1 phone — optional, for SMS drops" aria-label="your phone (optional)">
       <button type="button" id="jpGo">join ☠</button>
     </div>
-    <label class="joinconsent" for="jpConsent" style="display:flex;align-items:flex-start;gap:8px;margin-top:10px;font-size:12px;line-height:1.45;text-align:left;opacity:.85;cursor:pointer">
-      <input type="checkbox" id="jpConsent" style="margin-top:2px;flex:none">
+    <label class="joinconsent" for="jpConsent">
+      <input type="checkbox" id="jpConsent">
       <span>i agree to get email updates from Slime By — plus SMS alerts if i add my phone. msg &amp; data rates may apply; reply <b>STOP</b> to opt out anytime. we never sell your info.</span>
     </label>
     <div class="joinnote" id="jpNote" style="text-align:left">drops, merch &amp; shows — email + optional SMS · unsubscribe anytime · we never sell your info</div>
     <button type="button" class="jpskip" id="jpSkip">maybe later</button>
   </div>`);
-  const email=document.getElementById('jpEmail'),phone=document.getElementById('jpPhone'),go=document.getElementById('jpGo'),note=document.getElementById('jpNote'),skip=document.getElementById('jpSkip'),consent=document.getElementById('jpConsent');
-  if(skip)skip.onclick=closeModal;
-  if(go&&email&&note){
-    const submit=async()=>{
-      const ev=email.value.trim(),pv=phone?phone.value.trim():'',digits=pv.replace(/[^\d]/g,''),gotPhone=digits.length>=10;
-      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ev)){note.textContent='✗ enter a valid email';note.classList.add('bad');email.focus();return;}
-      if(pv!==''&&digits.length<10){note.textContent='✗ enter a valid phone, or leave it blank';note.classList.add('bad');phone.focus();return;}
-      /* same explicit opt-in as the page forms — the popup is the busiest capture path and must not skip it */
-      if(consent&&!consent.checked){note.textContent='✗ tick the box to opt in first';note.classList.add('bad');consent.focus();return;}
-      note.classList.remove('bad');note.textContent='… adding you to the slime';go.disabled=true;
-      let ok=false;try{ if(typeof sbSubscribe==='function') ok=await sbSubscribe(ev,gotPhone?digits:''); }catch(_){ ok=false; }
-      if(!ok){ const q=pendingGet();q.push({email:ev,phone:gotPhone?digits:'',t:Date.now()});pendingSet(q); }   // queue + retry, same as the form
-      try{localStorage.setItem('sb_joined','1');}catch(_){}
-      note.textContent=gotPhone?'✓ you in — email + SMS. welcome to the slime ☠':'✓ you in — welcome to the slime ☠';
-      try{burst(innerWidth/2,innerHeight*.5,18,'#8dff2b');snakeLunge();}catch(_){}
-      toast('☠ welcome to the slime');
-      setTimeout(closeModal,1100);
-    };
-    go.onclick=submit;
-    email.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit();}});
-    if(phone)phone.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit();}});
-  }
+  const g=id=>document.getElementById(id),email=g('jpEmail'),phone=g('jpPhone'),go=g('jpGo');
+  g('jpSkip').onclick=closeModal;
+  const submit=async()=>{const r=await joinSlime({email,phone,note:g('jpNote'),consent:g('jpConsent'),btn:go,from:'popup'});
+    if(r)setTimeout(()=>{if(document.getElementById('jpGo')===go)closeModal();},r==='ok'?1300:2600);};   // only close OUR popup, not one opened since
+  go.onclick=submit;
+  [email,phone].forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit();}}));
+}
+/* When to ask: not the second the page paints (it used to cover the hero after 1.4s, before anyone
+   had heard a note) but once the visitor is into it — half a minute in, or most of the way down a
+   page. Every condition is checked again at that moment, because the visitor may have navigated,
+   joined, started typing or opened something else since. */
+const JOINPOP_MS=30000,JOINPOP_SCROLL=.6;
+function joinPopupBlocked(){
+  return modal.classList.contains('open')||nav.classList.contains('open')||isTyping()||document.hidden
+    ||!!document.getElementById('sb-consent')                  // one ask at a time
+    /* not on the join page itself, the link-in-bio / game / legal pages; routeZone = a clean-URL smart link */
+    ||/^(connect|link|links|quest|privacy|404|page)\.html$/.test(currentPage())||!!document.getElementById('routeZone');
 }
 function maybeJoinPopup(){
   try{
     if(SB_PREVIEW||navigator.webdriver)return;                 // never in the admin preview or under automation/crawlers
-    if(localStorage.getItem('sb_joinpop')||localStorage.getItem('sb_joined'))return;   // once per visitor; not if already in
-    if(pendingGet().length)return;                             // they already tried to join (queued)
-    /* not on the join page itself, the link-in-bio / game / legal pages, over the consent banner, or mid-typing */
-    if(/^(connect|link|links|quest|privacy|404|page)\.html$/.test(currentPage())||document.getElementById('routeZone'))return;   // routeZone = a clean-URL smart link
-    const arm=(n)=>setTimeout(()=>{ if(modal.classList.contains('open'))return;
-      if(document.getElementById('sb-consent')||isTyping()){ if((n||0)<20)arm((n||0)+1); return; }
-      openJoinPopup(); },1400);
-    if(document.readyState==='complete')arm(); else addEventListener('load',arm,{once:true});
+    const done=()=>{try{return!!localStorage.getItem('sb_joinpop')||hasJoined()||pendingGet().length>0;}catch(_){return true;}};   // once per visitor; not if already in / queued
+    if(done())return;
+    const t0=Date.now();
+    const iv=setInterval(()=>{
+      if(done()){clearInterval(iv);return;}
+      if(Date.now()-t0<JOINPOP_MS&&!(scrollProg()>JOINPOP_SCROLL&&Date.now()-t0>8000))return;
+      if(joinPopupBlocked())return;
+      clearInterval(iv);openJoinPopup();
+    },1000);
   }catch(_){}
 }
 
@@ -1548,7 +1639,7 @@ function renderShows(SHOWS){SHOWS=SHOWS||[];const list=document.getElementById('
 function wireTour(){const _tourBtn=document.getElementById('tourAlertBtn');if(_tourBtn)_tourBtn.onclick=()=>gotoConnectJoin('drop your email below for tour alerts ☠');}
 
 /* SHORTCUTS HELP */
-const SHORTCUTS=[['Space','play / pause'],['Esc','close popups'],['slime','secret burst'],['?','this menu']];
+const SHORTCUTS=[['Space','play / pause'],['Shift N','next track'],['Shift P','previous track'],['Esc','close popups'],['slime','secret burst'],['?','this menu']];
 function openHelp(){openModal(`<div class="mbody" style="padding-top:26px"><span class="kicker">controls</span><h3>shortcuts</h3><p>the whole site plays. tap the mark for a slime splash, follow the snake.</p><div class="klist">${SHORTCUTS.map(s=>`<div class="krow"><kbd>${s[0]}</kbd><span>${s[1]}</span></div>`).join('')}</div></div>`);}
 document.getElementById('helpbtn').onclick=openHelp;
 addEventListener('keydown',e=>{if(e.key==='?'&&!isTyping()&&!modal.classList.contains('open'))openHelp();});
@@ -1557,7 +1648,11 @@ addEventListener('keydown',e=>{if(e.key==='?'&&!isTyping()&&!modal.classList.con
 function wireShare(){const _shareBtn=document.getElementById('shareBtn');if(_shareBtn)_shareBtn.onclick=async()=>{const data={title:'SLIME BY — official',text:'Delaware rap — green pressure, venom, motion.',url:location.href};try{track('share',{url:location.pathname});if(navigator.share){await navigator.share(data);}else{await navigator.clipboard.writeText(location.href);toast('link copied to clipboard ☑');}}catch(_){}};}
 
 /* ===================== FEATURED DROP ===================== */
-function previewFeatured(){startAudio();toast('▶ now spinning — '+localTitle());}
+/* the button sits on a specific release, so play THAT release (it used to resume whatever was
+   loaded). Falls back to the current song when the CMS features something we don't have on file. */
+function trackByTitle(t){t=String(t||'').trim().toLowerCase();return t?LOCAL_TRACKS.findIndex(x=>x.title.toLowerCase()===t||x.title.toLowerCase().replace(/\s*\(.*\)$/,'')===t):-1;}
+function previewFeatured(){const h=document.querySelector('#drop .dropfeat h3'),i=trackByTitle(h&&h.textContent);
+  if(i>=0&&i!==trackIdx)loadTrack(i,true);else startAudio();toast('▶ now spinning — '+localTitle());}
 function notifyDrop(){gotoConnectJoin('☠ drop your email — first to know');}
 /* drop date is set from CMS content (drop.dropDate). Use an explicit offset so every visitor
    counts down to the same instant (else a bare 'YYYY-MM-DDTHH:MM' is parsed in each visitor's
@@ -1630,9 +1725,9 @@ function wireLab(){
   if(srSpeed)srSpeed.oninput=()=>{ensureCtx();setSpeed(+srSpeed.value);markPreset(null);_labTrk();};
   if(srReverb)srReverb.oninput=()=>{ensureCtx();setReverb(+srReverb.value);markPreset(null);_labTrk();};
   if(srRoom){srRoom.oninput=()=>{ensureCtx();setRoom(+srRoom.value);markPreset(null);_labTrk();};srRoom.onchange=()=>rebuildImpulse();}
-  document.querySelectorAll('.srpresets button').forEach(b=>b.onclick=()=>{ensureCtx();applyPreset(b.dataset.preset);if(audio.paused)startAudio();});
+  document.querySelectorAll('.srpresets button').forEach(b=>b.onclick=()=>{ensureCtx();applyPreset(b.dataset.preset);if(localPaused())startAudio();});
   if(srPlayBtn)srPlayBtn.onclick=toggle;
-  if(srProgEl)srProgEl.onclick=e=>{const d=curDur();if(!isFinite(d)||d<=0)return;const r=srProgEl.getBoundingClientRect();seekLocal((e.clientX-r.left)/r.width*d);};
+  wireSeek(srProgEl);
   wireLabTracks();   // the "load a track" picker — pick any catalog song to bend
   syncLab();
   labEnter();        // engage the lab engine (hands a song that's already spinning over to its bent copy)
@@ -1750,6 +1845,7 @@ function refreshNav(c){
     a.addEventListener('click',()=>{try{setMenu(false);}catch(_){}});
     wrap.appendChild(a);
   });
+  fitNav();   // more links may no longer fit on one line
 }
 /* fill the header of a custom page (page.html) from its content entry */
 function renderCustomPageHead(c){
@@ -1874,7 +1970,7 @@ function applyContent(c){
   if(c.music){bg('#music .pwart',c.music.playerCover);
     /* keep the persistent bottom player bar (shown on every page) in sync with the CMS
        cover; the title always comes from the live playlist track that's loaded. */
-    bg('#disc',c.music.playerCover);
+    bg('#disc',c.music.playerCover);_msArt=safeImg(c.music.playerCover)||'';
     const emb=q('#music .embedwrap iframe');if(emb&&c.music.spotifyArtistId){const su=`https://open.spotify.com/embed/artist/${encodeURIComponent(c.music.spotifyArtistId)}?utm_source=generator&theme=0`;if(emb.src!==su)emb.src=su;}   // assigning an identical src still reloads the frame
     renderReleases(c.music.releases);
     if(typeof updateBgTitle==='function')updateBgTitle();}  /* reflect the current track title (or a CMS override) */
@@ -2088,15 +2184,29 @@ function openMerch(card){
   openModal(`<div class="mbody">${stage}<span class="kicker">slime shop · coming soon</span><h3>${esc(name)}</h3><div class="dtag">${esc(type)}</div><p>${esc(desc)}</p>${arUI}
     <div class="mlabel">pick your size</div>
     <div class="sizes">${SIZES.map(s=>`<button type="button">${s}</button>`).join('')}</div>
-    <div class="mcta"><button class="bigbtn bSlime" id="merchNotify" type="button">${isWatched(name)?'✓ on the list ☠':'☠ notify me when it drops'}</button></div>
-    <div class="joinnote" style="text-align:left;margin-top:14px">🐍 prices drop when the shop opens — get watching for first access + a launch discount.</div></div>`);
+    <div class="mcta"><button class="bigbtn bSlime" id="merchNotify" type="button">${isWatched(name)&&hasJoined()?'✓ you’re watching this ☠':'☠ notify me when it drops'}</button></div>
+    <div id="merchJoin" hidden>
+      <div class="mlabel">where do we send it?</div>
+      <div class="joinrow"><input id="mjEmail" type="email" autocomplete="email" inputmode="email" placeholder="your@email.com" aria-label="your email"><button type="button" id="mjGo">join ☠</button></div>
+      <label class="joinconsent" for="mjConsent"><input type="checkbox" id="mjConsent"><span>i agree to get email updates from Slime By. unsubscribe anytime — we never sell your info.</span></label>
+    </div>
+    <div class="joinnote" id="mjNote" style="text-align:left;margin-top:14px">🐍 prices land when the shop opens — the slime list hears first.</div></div>`);
   const st=document.getElementById('m3d');
   if(st) sbLoad3D(m=>m.mountMerch(st,{kind:card.dataset.kind||'emblem',finish:card.dataset.finish||'slime',model:card.dataset.model?safeImg(card.dataset.model):''}));
   const arb=document.getElementById('merchAR'); if(arb&&ar)arb.onclick=()=>launchAR(ar,name);
   const box=document.getElementById('modalContent');
   box.querySelectorAll('.sizes button').forEach(b=>b.onclick=()=>{box.querySelectorAll('.sizes button').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');try{hat(false);}catch(_){}});
-  const nb=document.getElementById('merchNotify');
-  if(nb)nb.onclick=()=>{ const was=isWatched(name); setWatched(name); markWatchedCards(); nb.textContent='✓ on the list ☠'; nb.disabled=true; if(!was)track('merch_watch',{item:name}); burst(innerWidth/2,innerHeight*.5,14,'#8dff2b'); toast(was?('already watching '+name):('☠ watching '+name+' — first access when it drops')); };
+  /* "watching" only lives in this browser, so on its own it could never notify anyone — unless
+     they're already on the list, ask for the email right here instead of claiming they're on it. */
+  const g=id=>document.getElementById(id),nb=g('merchNotify'),jw=g('merchJoin');
+  const watched=()=>{const was=isWatched(name);setWatched(name);markWatchedCards();if(!was)track('merch_watch',{item:name});nb.textContent='✓ you’re watching this ☠';nb.disabled=true;};
+  nb.onclick=()=>{
+    if(hasJoined()){watched();burst(innerWidth/2,innerHeight*.5,14,'#8dff2b');toast('☠ watching '+name+' — you’ll hear when it drops');return;}
+    jw.hidden=false;nb.parentElement.hidden=true;g('mjEmail').focus();
+  };
+  const submit=async()=>{const r=await joinSlime({email:g('mjEmail'),note:g('mjNote'),consent:g('mjConsent'),btn:g('mjGo'),from:'merch'});
+    if(r&&jw.isConnected){watched();jw.hidden=true;nb.parentElement.hidden=false;}};
+  g('mjGo').onclick=submit;g('mjEmail').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit();}};
 }
 function initMerch(){ const pg=document.getElementById('pgrid'); if(!pg)return;
   pg.querySelectorAll('.prod').forEach(c=>{ io.observe(c); c.tabIndex=0; c.setAttribute('role','button'); c.setAttribute('aria-label',(c.dataset.name||'product')+' — coming soon');
@@ -2248,8 +2358,8 @@ function sbInitPage(){
   setupCulling();         // re-observe on-screen sections for render culling
   observeReveals();       // reveal-on-scroll for the new content
   pwplay=document.getElementById('pwplay'); if(pwplay)pwplay.onclick=toggle;
-  const pwprog=document.getElementById('pwprog'); if(pwprog)pwprog.onclick=e=>{const d=curDur();if(!isFinite(d)||d<=0)return;const r=pwprog.getBoundingClientRect();seekLocal((e.clientX-r.left)/r.width*d);};
-  const pwvol=document.getElementById('pwvol'); if(pwvol){pwvol.value=Math.round(audio.volume*100);pwvol.oninput=()=>{audio.volume=pwvol.value/100;syncLabVolume();if(ytPlayer&&ytReady){try{ytPlayer.setVolume(+pwvol.value);}catch(_){}}};}
+  const pwprog=document.getElementById('pwprog'); wireSeek(pwprog);
+  const pwvol=document.getElementById('pwvol'); if(pwvol){pwvol.value=Math.round(vol*100);pwvol.oninput=()=>setVol(pwvol.value/100);}
   const pwprev=document.getElementById('pwprev'); if(pwprev)pwprev.onclick=bgPrev;
   const pwnext=document.getElementById('pwnext'); if(pwnext)pwnext.onclick=bgNext;
   wireTracklist();
