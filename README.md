@@ -20,6 +20,14 @@ and publish live.
 - **Featured drop / spotlight** — the current release with **smart links** (Spotify /
   Apple / YouTube) and an in-page preview, plus a **next-drop countdown** and a
   **pre-save / notify** card.
+- **Press play (home)** — a short playable tracklist plus cards into the Lab, the game and
+  SB World.
+- **Player extras** — shuffle, repeat, **saved tracks** (♥, `sb_fav`), a **tape progress**
+  meter (a track counts after 30 seconds of real listening, `sb_heard`), lock-screen
+  controls, and **song links**: `music.html?song=<title-in-dashes>` opens with that track cued.
+- **SLIME, THEY NEED YOU!** (`quest.html`) — a side-scroller that runs on whatever the player
+  is spinning. Run clock, S–C ranks, best score / fastest clear, shareable results. Touch
+  controls in portrait; on its side a phone gets the full screen with see-through controls.
 - **The Lab** — a **slowed + reverb studio** (in the spirit of slowedandreverb.studio):
   bend the song playing across the site in real time with **speed** (pitches the whole
   track down/up), **reverb**, and **room** sliders, plus one-tap presets — *slowed +
@@ -42,8 +50,9 @@ and publish live.
   (play/pause, seek, **volume**), and the live Spotify artist embed.
 - **Vault** — click any visual to open a lightbox with a "watch on YouTube" link.
 - **Merch** — an **interactive coming-soon shop**: tilt product cards open a modal with
-  a size picker and a per-item **"notify me"** that marks the piece as *watching*
-  (persisted to `localStorage`); the main CTA routes visitors to the slime list for first
+  a size picker and a per-item **"notify me"** that takes an email for the list and marks the
+  piece as *watching* (persisted to `localStorage`). Each card carries its own SVG art;
+  `data-sizes="S,M,L"` sets the sizes and `data-sizes=""` means one-size. The main CTA routes visitors to the slime list for first
   access when the shop drops.
 - **Shows** — data-driven list. Empty by default with a "get tour alerts" CTA.
 - **Join the slime (email + SMS)** — validates an email plus an optional phone number,
@@ -245,7 +254,7 @@ npm test               # node --check on JS, then the Playwright e2e/security su
 npm run build:3d       # only when changing three.js/GSAP or the merch AR models
 ```
 `npm test` runs the JS syntax checks first (fast, no browser) and then the end-to-end
-suite in `tests/e2e.mjs`. The e2e run needs the Chromium binary from `test:install`; CI
+suite in `tests/e2e.mjs`. The game has its own browserless playthrough: `npm run test:quest`. The e2e run needs the Chromium binary from `test:install`; CI
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) installs it automatically.
 
 ## Security headers

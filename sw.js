@@ -7,7 +7,7 @@
    range requests, and the large MP3s (served immutable over HTTP
    already — caching them here would just bloat storage).
    ============================================================ */
-const VERSION = 'sb-cache-v6';   // bumped: three.js layer (assets/3d/, assets/models/) + app.js bridge
+const VERSION = 'sb-cache-v7';   // bumped: new home / player / merch / game release
 const CORE = [
   '/', '/index.html',
   '/assets/styles.css', '/assets/app.js', '/cms.js', '/assets/analytics.js', '/assets/quest.js',
@@ -61,6 +61,8 @@ self.addEventListener('fetch', (e) => {
           // offline copy — and skipping them also stops every visited /slug from
           // piling its own entry into the cache.
           if (r && r.ok) { const cp = r.clone(); caches.open(VERSION).then((c) => c.put(key, cp)); }
+          // the host is having a bad minute: a saved copy beats an error page
+          if (r && r.status >= 500) return caches.match(key).then((m) => m || r);
           return r;
         })
         .catch(() => caches.match(key).then((m) => m || (isHTML ? caches.match('/index.html') : null)).then((m) => m || Response.error()))

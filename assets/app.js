@@ -1755,7 +1755,7 @@ function videoThumb(v){const id=ytId(v&&v.id);return id?ytThumb(id):((v&&v.img)?
 function renderVideos(list){VIDEOS=list||[];const g=document.getElementById('vidgrid');if(!g)return;
   g.innerHTML=VIDEOS.map((v,i)=>`<div class="vid reveal${i%3?' d'+(i%3):''}" data-i="${i}" tabindex="0" role="button" aria-label="play ${esc(v.t)}"><img loading="lazy" decoding="async" src="${esc(videoThumb(v))}" alt="${esc(v.t)}"><div class="pp">▶</div><div class="vmeta"><div class="vmt">${esc(v.t)}</div><div class="vms">${esc(v.s)}</div></div></div>`).join('');
   g.querySelectorAll('.vid').forEach(c=>{io.observe(c);c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();c.click();}};c.onclick=()=>{const v=VIDEOS[+c.dataset.i];const vid=ytId(v.id);burst(innerWidth/2,innerHeight*.5,10,'#8dff2b');
-    if(vid){openModal(`<div class="mbody"><span class="kicker">${esc(v.s)}</span><h3>${esc(v.t)}</h3><div class="vembed"><iframe src="https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1&rel=0" title="${esc(v.t)}" allow="autoplay;encrypted-media;picture-in-picture;fullscreen" allowfullscreen></iframe></div></div>`);}
+    if(vid){openModal(`<div class="mbody"><span class="kicker">${esc(v.s)}</span><h3>${esc(v.t)}</h3><div class="vembed"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?autoplay=1&rel=0" title="${esc(v.t)}" allow="autoplay;encrypted-media;picture-in-picture;fullscreen" allowfullscreen></iframe></div></div>`);}
     else{openModal(`<div class="mbody"><span class="kicker">${esc(v.s)}</span><h3>${esc(v.t)}</h3><p>Add this clip's YouTube video ID in the admin page to play it right here. For now, catch the full vault on YouTube.</p><div class="mcta"><a class="bigbtn bSlime" href="${esc(safeUrl((window.SB&&SB.vault&&SB.vault.youtube)||'')||'https://youtube.com/@slimeby_')}" target="_blank" rel="noopener noreferrer">▶ watch on youtube</a></div></div>`);}};});
 }
 
@@ -1889,7 +1889,7 @@ function blockHTML(b){
   if(b.heading)inner+=`<h2 class="sbblock-h">${esc(b.heading)}</h2>`;
   if(b.image&&style!=='full'){const cu=cssUrl(b.image);if(cu)inner+=`<div class="sbblock-img" style="background-image:${cu}"></div>`;}
   if(b.text)inner+=`<p class="sbblock-text">${esc(b.text)}</p>`;
-  if(yt)inner+=`<div class="sbblock-video"><iframe src="https://www.youtube.com/embed/${esc(yt)}" title="" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+  if(yt)inner+=`<div class="sbblock-video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(yt)}" title="" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
   if(b.buttonLabel){const u=safeUrl(b.buttonUrl),ext=/^https?:/i.test(u);inner+=`<div class="sbblock-cta"><a class="bigbtn bSlime" href="${esc(u||'#')}"${ext?' target="_blank" rel="noopener noreferrer"':''}>${esc(b.buttonLabel)}</a></div>`;}
   const bg=(style==='full'&&b.image&&cssUrl(b.image))?` style="background-image:${cssUrl(b.image)}"`:'';
   return `<section class="sbblock sb-${esc(style)} reveal"${bg}><div class="sbblock-in">${inner}</div></section>`;
@@ -2068,7 +2068,7 @@ function applyContent(c){
     const bk=q('#connect .booking a');if(bk&&c.contact.bookingEmail){const mu=safeUrl('mailto:'+c.contact.bookingEmail);if(mu){bk.href=mu;bk.textContent=c.contact.bookingEmail;}}
     const jt=q('.jointitle');if(jt)jt.innerHTML=`${esc(c.contact.joinTitle||'')}<span>${esc(c.contact.joinSub||'')}</span>`;}
 
-  if(c.footer){const fb=q('.fbadges');if(fb&&c.footer.badges)fb.innerHTML=c.footer.badges.map(b=>`<span class="fbadge">${esc(b)}</span>`).join('');txt('.fcopy',c.footer.copy);}
+  if(c.footer){const fb=q('.fbadges');if(fb&&c.footer.badges)fb.innerHTML=c.footer.badges.map(b=>`<span class="fbadge">${esc(b)}</span>`).join('');if(c.footer.copy!=null)txt('.fcopy',String(c.footer.copy).replace(/©\s*20\d\d(?!\s*[-–])/,m=>'© '+Math.max(+m.slice(-4),new Date().getFullYear())));}
 
   renderCustomPageHead(c);   // custom-page title/intro (page.html only)
   refreshNav(c);             // surface custom pages in the nav

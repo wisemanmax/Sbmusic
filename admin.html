@@ -154,7 +154,7 @@ select.inp{appearance:none;cursor:pointer;background-image:url("data:image/svg+x
 .pvframewrap.phone #pvframe{width:390px;max-width:100%;height:780px;border-radius:18px;flex:none}
 
 /* audience table */
-.tablewrap{border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.tablewrap{border:1px solid var(--line);border-radius:11px;overflow-x:auto}
 table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 table.tbl th{text-align:left;padding:11px 14px;background:var(--panel2);color:var(--soft);font-size:11px;letter-spacing:.6px;text-transform:uppercase;border-bottom:1px solid var(--line)}
 table.tbl td{padding:11px 14px;border-bottom:1px solid var(--line);color:var(--ink)}
@@ -170,7 +170,7 @@ table.tbl td.muted{color:var(--muted)}
 .acap{display:flex;justify-content:space-between;align-items:baseline;margin:8px 2px 6px}
 .acap .l{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);font-weight:700}
 .acap .r{font-size:11.5px;color:var(--soft)}
-.agrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.agrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
 .agrid .card{margin-bottom:0}
 .aempty{text-align:center;padding:54px 24px}
 .aempty .aemoji{font-size:42px;line-height:1;margin-bottom:10px}
@@ -185,7 +185,8 @@ table.tbl td.muted{color:var(--muted)}
 /* mobile */
 .mtoggle{display:none}
 @media(max-width:1100px){
-  .layout,.layout.nopreview{grid-template-columns:var(--side) 1fr}
+  .layout,.layout.nopreview{grid-template-columns:var(--side) minmax(0,1fr)}
+  #prevToggle{display:inline-flex}             /* the preview column is gone from here down — this is the only way to it */
   .preview{display:none}
   body.show-preview .preview{display:flex;position:fixed;inset:var(--topbar) 0 0 0;height:auto;z-index:35}
 }
@@ -193,8 +194,8 @@ table.tbl td.muted{color:var(--muted)}
   :root{--side:0px}
   .side{position:fixed;top:var(--topbar);left:0;bottom:0;width:min(82vw,260px);background:var(--bg);z-index:38;transform:translateX(-105%);transition:.22s;border-right:1px solid var(--line2);box-shadow:18px 0 50px rgba(0,0,0,.5)}
   body.show-nav .side{transform:none}
-  .layout,.layout.nopreview{grid-template-columns:1fr}
-  .agrid{grid-template-columns:1fr}            /* analytics breakdowns stack on phones */
+  .layout,.layout.nopreview{grid-template-columns:minmax(0,1fr)}
+  .agrid{grid-template-columns:minmax(0,1fr)}            /* analytics breakdowns stack on phones */
   .mtoggle{display:inline-flex}
   .editor{padding:18px 16px 96px}
   /* keep form inputs at 16px so mobile Safari doesn't zoom in on focus */
@@ -347,11 +348,13 @@ async function enterEditor(){
   // Strict read: if the live content can't be fetched we fail loudly here rather than
   // loading defaults — which would otherwise let a publish overwrite real content.
   const server=await sbGetContentStrict();
-  baseline=JSON.stringify(server);
+  baseline=JSON.stringify(server); serverSeen=canon(server);
   // offer to restore an unsaved local draft
   let draft=null; try{ draft=JSON.parse(localStorage.getItem(DRAFT_KEY)||'null'); }catch(_){}
   if(draft&&draft.json&&draft.json!==baseline){
-    if(confirm('You have unsaved changes from a previous session. Restore them?\n\n(Cancel keeps the published version.)')){ model=JSON.parse(draft.json); }
+    /* a draft started from an OLDER published version would quietly undo whatever went live since */
+    const stale=draft.base!==undefined&&draft.base!==hash(serverSeen);
+    if(confirm('You have unsaved changes from a previous session'+(draft.t?' ('+new Date(draft.t).toLocaleString()+')':'')+'. Restore them?'+(stale?'\n\n⚠ The site has been published again since then. Restoring and publishing would replace those newer changes.':'')+'\n\n(Cancel keeps the published version.)')){ model=JSON.parse(draft.json); }
     else { localStorage.removeItem(DRAFT_KEY); model=sbClone(server); }
   } else { model=sbClone(server); }
   buildSidebar();
@@ -364,6 +367,11 @@ async function enterEditor(){
   $('app').style.display='block';
 }
 
+/* key order differs between what we send and what the database hands back, so compare a sorted form */
+function canon(v){ return JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,n)=>(o[n]=x[n],o),{}):x); }
+function hash(s){ let h=5381; for(let i=0;i<s.length;i++)h=((h*33)^s.charCodeAt(i))>>>0; return h.toString(36)+'.'+s.length; }
+let serverSeen='';   // the published content this editor was opened on (or last published)
+
 /* ---------- model path helpers ---------- */
 function getByPath(p){let o=model;for(const k of p){if(o==null)return undefined;o=o[k];}return o;}
 function setByPath(p,v){let o=model;for(let i=0;i<p.length-1;i++)o=o[p[i]];o[p[p.length-1]]=v;}
@@ -372,7 +380,7 @@ function meta(path){return (window.SB_SCHEMA&&SB_SCHEMA[tkeyOf(path)])||{};}
 /* slugs for custom pages (?p=) and smart links (?l=) share the clean-URL space
    (slimeby.com/<slug>), so a slug must be unique across BOTH lists and must not
    shadow a real page / file. */
-const RESERVED_SLUGS=['index','music','lab','world','vault','shows','connect','links','link','page','admin','404','assets','cms','supabase','tests','package','package-lock','readme','security','cname','sitemap','robots','favicon'];
+const RESERVED_SLUGS=['index','music','lab','world','vault','shows','connect','links','link','page','admin','quest','privacy','404','assets','cms','supabase','tests','package','package-lock','readme','security','cname','sitemap','robots','favicon'];
 function slugClash(v,path){
   if(!v)return false;
   const here=path[0],idx=path[1];
@@ -384,7 +392,7 @@ function slugClash(v,path){
 
 /* ---------- change pipeline ---------- */
 let pvTimer=null;
-function onChange(){ updateDirty(); saveDraft(); schedulePreview(); }
+function onChange(){ syncCounts(); updateDirty(); saveDraft(); schedulePreview(); }
 function schedulePreview(){ clearTimeout(pvTimer); pvTimer=setTimeout(pushPreview,180); }
 function pushPreview(){ const f=$('pvframe'); if(f&&f.contentWindow) f.contentWindow.postMessage({__sb:'preview',content:model},location.origin); }
 /* the site is multi-page now — point the preview at the page that holds the
@@ -422,7 +430,7 @@ function syncPreviewPicker(){
   if(pvPage && sel.value!==pvPage) sel.value=pvPage;
   const open=$('pvOpen'); if(open)open.href=pvPage||'index.html';
 }
-function saveDraft(){ try{ localStorage.setItem(DRAFT_KEY,JSON.stringify({json:JSON.stringify(model),t:Date.now()})); }catch(_){} }
+function saveDraft(){ try{ localStorage.setItem(DRAFT_KEY,JSON.stringify({json:JSON.stringify(model),t:Date.now(),base:hash(serverSeen)})); }catch(_){} }
 function isDirty(){ return JSON.stringify(model)!==baseline; }
 function updateDirty(){
   const p=$('savePill'),t=$('savePillTxt');
@@ -434,6 +442,7 @@ window.addEventListener('message',e=>{ const f=$('pvframe'); if(e.origin!==locat
 window.addEventListener('beforeunload',e=>{ if(isDirty()){ e.preventDefault(); e.returnValue=''; } });
 
 /* ---------- sidebar ---------- */
+function syncCounts(){ document.querySelectorAll('.navitem .ct').forEach(c=>{ const v=model[c.parentElement.dataset.key]; if(Array.isArray(v))c.textContent=String(v.length); }); }
 function buildSidebar(){
   const s=$('side'); s.innerHTML='';
   s.appendChild(elt('div','sidegrp','Content'));
@@ -460,13 +469,14 @@ function selectView(key,keep){
   view=key;
   document.querySelectorAll('.navitem').forEach(n=>n.classList.toggle('active',n.dataset.key===key));
   document.body.classList.remove('show-nav');
-  const ed=$('editor'); const top=keep?ed.scrollTop:0;
+  const ed=$('editor'); const top=keep?ed.scrollTop:0, wtop=keep?window.scrollY:0;   // the page itself scrolls, not the editor pane
+  if(!keep)window.scrollTo(0,0);
   if(key==='__analytics'){ ed.scrollTop=0; renderAnalytics(ed); return; }
   if(key==='__audience'){ ed.scrollTop=0; renderAudience(ed); return; }
   if(key==='__settings'){ ed.scrollTop=0; renderSettings(ed); return; }
   if(!ensurePreviewPage(key)) pushPreview();   // reload preview only when the page changes
   renderSection(ed,key);
-  ed.scrollTop=top;   // keep your place when re-rendering after an edit
+  ed.scrollTop=top; window.scrollTo(0,wtop);   // keep your place when re-rendering after an edit
 }
 
 /* ---------- section rendering ---------- */
@@ -564,7 +574,9 @@ function arrayItem(item,idx,path,m){
     });
     body.appendChild(t);
   } else if(item&&typeof item==='object'){
-    Object.keys(item).forEach(ck=>{
+    /* template order first (title, link, …): the database returns object keys in its own order */
+    const tpl=window.SB_TEMPLATES&&SB_TEMPLATES[tkeyOf(path)], order=tpl&&typeof tpl==='object'?Object.keys(tpl).filter(k=>k in item):[];
+    order.concat(Object.keys(item).filter(k=>!order.includes(k))).forEach(ck=>{
       const cv=item[ck], cp=path.concat(idx,ck);
       if(Array.isArray(cv)) body.appendChild(arrayCard(ck,cp));
       else if(cv&&typeof cv==='object') body.appendChild(objectCard(ck,cv,cp));
@@ -595,7 +607,7 @@ function fieldRow(key,path){
 }
 
 function commit(path,v){ setByPath(path,v);
-  if(path[0]==='pages'&&typeof path[1]==='number'){ const p=model.pages[path[1]]; if(p&&p.slug)pagesPreviewSlug=p.slug; }
+  if(path[0]==='pages'&&typeof path[1]==='number'){ const p=model.pages[path[1]]; if(p&&p.slug)pagesPreviewSlug=p.slug; if(view==='pages'&&path[path.length-1]==='slug')ensurePreviewPage('pages'); }
   if(path[0]==='links'&&typeof path[1]==='number'){ const l=model.links[path[1]]; if(l&&l.slug)linksPreviewSlug=l.slug; if(view==='links'&&path[path.length-1]==='slug')ensurePreviewPage('links'); }
   if(path[0]==='extras'&&typeof path[1]==='number'){ const b=model.extras[path[1]]; if(b&&b.page)extrasPreviewKey=b.page; if(path[path.length-1]==='page'&&view==='extras')ensurePreviewPage('extras'); }
   onChange();
@@ -643,7 +655,7 @@ function buildControl(key,value,path,m){
   if(m.placeholder)c.placeholder=m.placeholder;
   const validate=()=>{
     let bad=false;
-    if(type==='url'&&c.value.trim()) bad=!/^https?:\/\/|^mailto:|^\//i.test(c.value.trim());
+    if(type==='url'&&c.value.trim()) bad=!/^(https?:\/\/|mailto:|tel:|\/|#|[\w-]+\.html\b)/i.test(c.value.trim());   // site pages like music.html are fine too
     if(type==='email'&&c.value.trim()) bad=!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.value.trim());
     c.classList.toggle('bad',bad);
   };
@@ -680,11 +692,15 @@ function imageControl(value,path){
   const file=document.createElement('input'); file.type='file'; file.accept='image/*'; file.className='file';
   const stat=elt('div','upstat','');
   btn.onclick=()=>file.click();
-  file.onchange=async()=>{ const f=file.files[0]; if(!f)return;
+  file.onchange=async()=>{ const f=file.files[0]; file.value=''; if(!f)return;   // cleared so the same file can be picked again
+    /* hold on to the ITEM, not its position: reorder the list mid-upload and the index points at a neighbour */
+    const owner=getByPath(path.slice(0,-1)), k=path[path.length-1];
     if(f.size>6*1024*1024){ stat.textContent='✗ image too big (max ~6MB)'; return; }
     stat.textContent='uploading…';
     try{ const b64=await fileToB64(f); const r=await sbAdmin(authCred(),'upload',{filename:f.name,contentType:f.type,dataB64:b64});
-      commit(path,r.url); inp.value=r.url; prev.style.backgroundImage=`url('${r.url}')`; stat.textContent='✓ uploaded'; }
+      if(owner&&!Array.isArray(owner)){ owner[k]=r.url; onChange(); } else commit(path,r.url);
+      inp.value=r.url; prev.style.backgroundImage=`url('${r.url}')`; stat.textContent='✓ uploaded';
+      if(!inp.isConnected&&view===path[0])selectView(view,true); }
     catch(e){ stat.textContent='✗ '+(e.message||e); } };
   row.append(inp,btn);
   right.append(row,stat,file);
@@ -706,11 +722,21 @@ $('publishBtn').onclick=async()=>{
   if(ldupes.length){ toast('✗ duplicate link slug: '+ldupes.join(', ')+' — make each unique',true); return; }
   const clash=[...new Set(lslugs.filter(s=>slugs.indexOf(s)>=0))];
   if(clash.length){ toast('✗ link slug also used by a page: '+clash.join(', '),true); return; }
+  const reserved=[...new Set(slugs.concat(lslugs).filter(s=>RESERVED_SLUGS.indexOf(s)>=0))];
+  if(reserved.length){ toast('✗ “'+reserved.join('”, “')+'” is a built-in page — pick another slug',true); return; }
   const issues=document.querySelectorAll('#editor .inp.bad').length;
   if(issues && !confirm(issues+' field(s) look invalid (check links/email). Publish anyway?'))return;
   const p=$('savePill'),t=$('savePillTxt'); p.className='savepill saving'; t.textContent='publishing…';
   $('publishBtn').disabled=true; $('publishBtn').textContent='publishing…';
-  try{ await sbAdmin(authCred(),'save',model); baseline=JSON.stringify(model); localStorage.removeItem(DRAFT_KEY); p.classList.remove('saving'); updateDirty(); toast('✓ published — live for visitors'); }
+  try{
+    /* someone else (or another tab) published since this editor opened? say so before replacing their work */
+    let now=null; try{ now=canon(await sbGetContentStrict()); }catch(_){}
+    if(now&&now!==serverSeen&&!confirm('The live site was changed from somewhere else since you opened this editor. Publishing now replaces those changes with yours.\n\nPublish anyway?')){ p.classList.remove('saving'); updateDirty(); return; }
+    const snap=JSON.stringify(model);          // exactly what goes out — typing continues while it saves
+    await sbAdmin(authCred(),'save',JSON.parse(snap));
+    baseline=snap; serverSeen=canon(sbMerge(sbClone(SB_DEFAULTS),JSON.parse(snap)));
+    if(isDirty())saveDraft(); else localStorage.removeItem(DRAFT_KEY);
+    p.classList.remove('saving'); updateDirty(); toast(isDirty()?'✓ published — your edits since then are still unsaved':'✓ published — live for visitors'); }
   catch(e){ p.classList.remove('saving'); updateDirty(); toast('✗ '+(e.message||e),true); }
   finally{ $('publishBtn').disabled=false; $('publishBtn').textContent='▲ publish'; }
 };
@@ -812,6 +838,10 @@ async function renderAnalytics(root){
   }
   function chart(daily){
     if(!daily||!daily.length) return null;
+    /* the query only returns days that had visits — put the quiet days back so the gaps show */
+    const by={}; daily.forEach(d=>{ by[String(d.date||'').slice(0,10)]=d; });
+    const ds=Object.keys(by).filter(k=>/^\d{4}-\d\d-\d\d$/.test(k)).sort();
+    if(ds.length===daily.length){ const out=[]; for(let t=Date.parse(ds[0]),end=Date.parse(ds[ds.length-1]),n=0;t<=end&&n<400;t+=864e5,n++){ const k=new Date(t).toISOString().slice(0,10); out.push(by[k]||{date:k,views:0,visitors:0}); } daily=out; }
     const wrap=elt('div');
     const peak=Math.max(0,...daily.map(d=>+d.views||0));
     const cap=elt('div','acap');
@@ -963,7 +993,7 @@ function renderSettings(root){
   const impFile=document.createElement('input'); impFile.type='file'; impFile.accept='application/json'; impFile.className='file';
   const imp=elt('button','btn neutral sm','⤒ import content (JSON)'); imp.style.marginLeft='8px';
   imp.onclick=()=>impFile.click();
-  impFile.onchange=async()=>{ const f=impFile.files[0]; if(!f)return; try{ const j=JSON.parse(await f.text()); if(!j||typeof j!=='object'||Array.isArray(j)){ toast('✗ not a valid content file',true); return; }
+  impFile.onchange=async()=>{ const f=impFile.files[0]; impFile.value=''; if(!f)return; if(isDirty()&&!confirm('You have unsaved changes. Replace them with the imported content?'))return; try{ const j=JSON.parse(await f.text()); if(!j||typeof j!=='object'||Array.isArray(j)){ toast('✗ not a valid content file',true); return; }
     /* a top-level key of the wrong shape (e.g. "pages": "x") would throw deep inside the editor / publish
        handler with no feedback — drop such keys back to their defaults and say which */
     const merged=sbMerge(sbClone(SB_DEFAULTS),j), dropped=[];
@@ -991,7 +1021,7 @@ function renderSettings(root){
 (async()=>{
   // resume with a still-valid token (refreshes it); fall back to migrating a legacy
   // persisted password into a token once, then drop the stored password for good.
-  if(TOKEN){ try{ const r=await sbAdmin({token:TOKEN},'login'); if(r&&r.token){ TOKEN=r.token; sessionStorage.setItem('sb_token',TOKEN); } await enterEditor(); return; }catch(_){ TOKEN=''; sessionStorage.removeItem('sb_token'); } }
+  if(TOKEN){ try{ const r=await sbAdmin({token:TOKEN},'login'); if(r&&r.token){ TOKEN=r.token; sessionStorage.setItem('sb_token',TOKEN); } await enterEditor(); return; }catch(e){ if(e&&(e.status===401||e.status===403)){ TOKEN=''; sessionStorage.removeItem('sb_token'); } else { $('gerr').textContent='couldn’t reach the server — reload to pick up where you left off'; return; } } }
   const legacyPw=sessionStorage.getItem('sb_pw');
   if(legacyPw){ try{ await tryLogin(legacyPw); }catch(_){ } finally{ sessionStorage.removeItem('sb_pw'); } }
 })();
