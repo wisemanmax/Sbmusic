@@ -198,11 +198,24 @@
           box-shadow:0 2px 0 rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08),0 0 14px rgba(255,31,46,.16); }
         #qRoot .q-rage.pressed{ background:linear-gradient(180deg,rgba(255,31,46,.4),rgba(255,31,46,.16)); box-shadow:0 0 24px rgba(255,31,46,.55),inset 0 0 14px rgba(255,31,46,.3); }
 
+        /* run clock + what's spinning, tucked under the coin counter */
+        #qRoot .q-hud-r2{ position:absolute; top:36px; right:15px; max-width:34%; text-align:right; font-size:10px; font-weight:700; letter-spacing:1px; color:#a9cf9c; text-shadow:0 1px 3px #000; display:flex; flex-direction:column; gap:2px; }
+        #qRoot .q-hud-r2 #qNp{ color:var(--q-slime); font-size:9px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #qRoot.q-has-touch .q-key{ display:none; }
+        #qRoot .q-best{ margin-top:12px; font-size:12px; font-weight:900; letter-spacing:2px; color:var(--q-gold); text-shadow:0 0 10px rgba(255,209,102,.5); }
+        /* how far the run got: pit → swamp → castle → king */
+        #qRoot .q-map{ --at:0%; position:relative; width:min(340px,82%); height:8px; margin:16px 0 20px; background:linear-gradient(90deg,#17391a 0 34%,#12343e 34% 67%,#3d1220 67%); border:1px solid rgba(141,255,43,.3); display:flex; justify-content:space-around; }
+        #qRoot .q-map i{ position:absolute; left:0; top:0; bottom:0; width:var(--at); background:linear-gradient(90deg,var(--q-slime),var(--q-toxic)); box-shadow:0 0 12px var(--q-slime); }
+        #qRoot .q-map span{ position:relative; top:12px; font-size:9px; letter-spacing:2px; color:#7fae72; }
+        #qRoot .q-map b{ position:absolute; right:-20px; top:-7px; color:var(--q-rage); font-size:16px; line-height:1; }
+        #qRoot .q-rank{ display:flex; align-items:center; gap:14px; margin-top:14px; text-align:left; font-size:12px; letter-spacing:1.5px; line-height:1.6; color:#d6f5cc; }
+        #qRoot .q-rank b{ font-size:46px; line-height:1; color:var(--q-gold); text-shadow:0 0 22px var(--q-gold),3px 3px 0 #4d3500; transform:rotate(-6deg); }
+
         /* title-screen control tips swap with the input method (kept as flex so the
            q-how card stays centered on both keyboard and touch) */
-        #qRoot .q-tip-touch{ display:none; }
+        #qRoot .q-how.q-tip-touch{ display:none; }
         #qRoot.q-has-touch .q-tip-key{ display:none; }
-        #qRoot.q-has-touch .q-tip-touch{ display:flex; }
+        #qRoot.q-has-touch .q-how.q-tip-touch{ display:flex; }
 
         /* ===== MOBILE: immersive handheld =====
            Phone-first console: the page chrome steps back, the 16:9 screen sits up top
@@ -244,13 +257,54 @@
           #qRoot.q-has-touch .q-cabinet.playing .q-pausebtn{ display:none; }
           #qRoot .q-legend{ display:none; }
         }
+        @media (max-width:760px){
+          /* the hero stands low on a tall phone screen: talk at the top, not over them */
+          #qRoot .q-dlg{ top:70px; bottom:auto; width:92%; padding:9px 13px; }
+          #qRoot .q-txt{ font-size:12px; }
+          #qRoot .q-combo{ top:auto; bottom:22%; }
+          #qRoot .q-screen{ padding:16px 14px; }
+          #qRoot .q-how{ margin-top:12px; } #qRoot .q-play{ margin-top:14px; } #qRoot .q-tag{ margin-top:10px; font-size:10px; letter-spacing:2px; }
+        }
+        /* ===== PHONE ON ITS SIDE: the run takes the whole screen, with see-through controls in
+           the corners (the upright console layout leaves the game a postage stamp here) ===== */
+        @media (orientation:landscape) and (max-height:500px){
+          .pagehead{ display:none; }
+          #qRoot.q-has-touch{ height:auto; min-height:0; padding:0 0 20px; }
+          #qRoot.q-has-touch .q-cabinet{ flex:none; aspect-ratio:16/9; margin-top:58px; width:min(96vw,calc((100dvh - 64px) * 1.7778)); }
+          body.q-playing nav,body.q-playing footer,body.q-playing #sb-consent,.musicbar,.helpbtn,.totop{ display:none!important; }
+          #qRoot .q-dlg{ top:62px; bottom:auto; width:56%; padding:7px 12px; } #qRoot .q-txt{ font-size:11px; }
+          #qRoot .q-vaultbox,#qWin > div:nth-child(2){ display:none; }
+          #qRoot.q-has-touch .q-deck{ display:none; }
+          #qRoot .q-screen{ padding:8px 16px; } #qRoot .q-screen .q-logo{ font-size:30px; } #qRoot .q-screen .q-logo .r{ display:inline; }
+          #qRoot .q-how-grid{ grid-template-columns:auto auto auto auto; max-width:none; }
+          #qRoot .q-screen :is(.q-tag,.q-how,.q-play,.q-best,.q-fscore,.q-winrow,.q-ctrls){ margin-top:9px!important; } #qRoot .q-screen .q-blink{ display:none; }
+          #qRoot .q-play{ padding:10px 26px; } #qRoot .q-map{ margin:10px 0 18px; }
+          body.q-playing #qRoot.q-has-touch{ position:fixed; inset:0; z-index:2400; height:100dvh; min-height:0; padding:0; gap:0; justify-content:center; background:#040804; }
+          body.q-playing #qRoot.q-has-touch .q-cabinet{ flex:none; margin:0; width:min(100vw,177.78dvh); max-width:none; aspect-ratio:16/9; border:0; border-radius:0; }
+          body.q-playing #qRoot.q-has-touch .q-legend{ display:none; }
+          body.q-playing #qRoot.q-has-touch .q-deck{ display:block; position:absolute; inset:0; width:auto; padding:0; margin:0; background:none; border:0; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; pointer-events:none; z-index:70; opacity:.78; }
+          body.q-playing #qRoot.q-has-touch .q-deck .q-btn,body.q-playing #qRoot.q-has-touch .q-dpad,body.q-playing #qRoot.q-has-touch .q-sys{ pointer-events:auto; }
+          body.q-playing #qRoot.q-has-touch .q-dpad{ position:absolute; left:calc(env(safe-area-inset-left,0px) + 12px); bottom:calc(env(safe-area-inset-bottom,0px) + 14px); width:132px; }
+          body.q-playing #qRoot.q-has-touch .q-cluster{ position:absolute; right:calc(env(safe-area-inset-right,0px) + 12px); bottom:calc(env(safe-area-inset-bottom,0px) + 14px); }
+          body.q-playing #qRoot.q-has-touch .q-face{ width:60px; height:60px; }
+          body.q-playing #qRoot.q-has-touch .q-shoulder{ position:absolute; bottom:calc(env(safe-area-inset-bottom,0px) + 158px); min-width:92px; height:36px; }
+          body.q-playing #qRoot.q-has-touch .q-dash{ left:calc(env(safe-area-inset-left,0px) + 14px); }
+          body.q-playing #qRoot.q-has-touch .q-rage.q-shoulder{ right:calc(env(safe-area-inset-right,0px) + 14px); }
+          body.q-playing #qRoot.q-has-touch .q-brand,body.q-playing #qRoot.q-has-touch #qtMenu,body.q-playing #qRoot.q-has-touch .q-sys-dot{ display:none; }
+          body.q-playing #qRoot.q-has-touch .q-system{ position:absolute; left:0; right:0; bottom:8px; }
+        }
+        @media (max-width:760px) and (max-height:700px){   /* short phones: the button comes before the story */
+          #qRoot .q-screen{ padding:8px 12px; }
+          #qTitle .q-tag,#qOver .q-tag,#qOver .q-ctrls,#qWin > div:nth-child(2),#qRoot .q-how .hint{ display:none; }
+          #qRoot .q-play{ padding:11px 26px; } #qRoot .q-winrow{ margin-top:12px; gap:8px; } #qRoot .q-wbtn{ padding:9px 11px; }
+        }
         @media (max-width:360px){ /* squeeze the deck onto the narrowest phones (e.g. iPhone SE) */
           #qRoot .q-deck{ padding-left:12px; padding-right:12px; gap:10px; }
           #qRoot .q-system{ gap:18px; }
         }
 
         /* overlay screens */
-        #qRoot .q-screen{ position:absolute; inset:0; z-index:60; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:20px; font-family:'Courier New',monospace;
+        #qRoot .q-screen{ position:absolute; inset:0; z-index:60; display:flex; flex-direction:column; align-items:center; justify-content:safe center; overflow-y:auto; touch-action:pan-y; text-align:center; padding:20px; font-family:'Courier New',monospace;
           background:radial-gradient(ellipse at 50% 38%,rgba(12,30,8,.92),rgba(0,0,0,.97) 80%); }
         #qRoot .q-screen.hidden{ display:none; }
         #qRoot .q-logo{ font-size:clamp(28px,7vw,60px); font-weight:900; line-height:.92; letter-spacing:1px; color:var(--q-slime); text-shadow:0 0 22px var(--q-slime),5px 5px 0 #073500; transform:rotate(-2.5deg); }
@@ -298,14 +352,15 @@
       </style>
 
       <div class="q-cabinet" id="qCabinet">
-        <canvas id="qGame"></canvas>
+        <canvas id="qGame" role="img" aria-label="slime the game — a side-scrolling platformer. press start to play."></canvas>
 
         <div class="q-hud" id="qHud">
           <div class="q-hud-tl"><div class="q-hearts" id="qHearts"></div></div>
           <div class="q-hud-tc"><div class="q-lvl" id="qLvlname">THE SLIME PIT</div><div class="q-sub">SLIMEORIA · ZONE 1</div></div>
-          <div class="q-hud-tr"><span class="c"><span id="qCoins">0</span>◈</span> &nbsp; <span class="k"><span id="qKeys">0</span>/1⚷</span></div>
+          <div class="q-hud-tr"><span class="c"><span id="qCoins">0</span>◈</span> <span class="k"><span id="qKeys">0</span>/1⚷</span></div>
+          <div class="q-hud-r2"><span id="qTime">0:00</span><span id="qNp"></span></div>
           <div class="q-hud-bl">
-            <div class="q-rage-cap"><span>RAGE</span><span class="rdy">● READY [R]</span></div>
+            <div class="q-rage-cap"><span>RAGE</span><span class="rdy">● READY<span class="q-key"> [R]</span></span></div>
             <div class="q-rage-bar"><div class="q-rage-fill" id="qRagefill"></div></div>
           </div>
           <div class="q-viz" id="qViz"></div>
@@ -350,11 +405,14 @@
         <div class="q-screen hidden" id="qOver">
           <div class="q-logo r" style="transform:rotate(-1deg)">SLIME DOWN</div>
           <div class="q-tag">THE KINGDOM GREW SILENT...</div>
-          <div class="q-fscore" id="qOverScore" style="margin-top:16px;"></div>
+          <div class="q-best" id="qOverBest"></div>
+          <div class="q-map" id="qMap" aria-hidden="true"><i></i><span>pit</span><span>swamp</span><span>castle</span><b>♛</b></div>
+          <div class="q-fscore" id="qOverScore"></div>
           <div class="q-ctrls" style="margin-top:8px;line-height:1.7;">
-            <span class="hint">TIP: bosses take damage from <b>everything</b> — stomps, blasts [<b>J</b>] and dashes [<b>K</b>].<br>wait for the <b>DAZE</b> after their big attacks, then unload ✦ on the beat for double.</span>
+            <span class="hint">TIP: bosses take damage from <b>everything</b> — stomps, blasts<span class="q-key"> [<b>J</b>]</span> and dashes<span class="q-key"> [<b>K</b>]</span>.<br>wait for the <b>DAZE</b> after their big attacks, then unload ✦ on the beat for double.</span>
           </div>
-          <button class="q-play" id="qRetry" style="margin-top:22px;">↻ TRY AGAIN</button>
+          <button class="q-play" id="qRetry" style="margin-top:16px;">↻ TRY AGAIN</button>
+          <div class="q-winrow" style="margin-top:12px"><button class="q-wbtn" id="qFresh" type="button" style="display:none">⏮ START OVER</button><button class="q-wbtn g" id="qShareOver" type="button">⤴ SHARE SCORE</button></div>
         </div>
 
         <!-- WIN -->
@@ -364,10 +422,12 @@
             The 808 Emerald blazes green again — the beat floods back into Slimeoria.<br>
             <span style="color:var(--q-purple);text-shadow:0 0 10px var(--q-purple)">"You heard us when the world went silent."</span> — Vena
           </div>
-          <div class="q-vaultbox">★ YOU UNLOCKED THE ROYAL VAULT ★</div>
+          <div class="q-rank" id="qRank"></div>
+          <div class="q-best" id="qWinBest"></div>
           <div class="q-winrow">
             <button class="q-wbtn g" data-link="listen">♫ LISTEN NOW</button>
             <button class="q-wbtn" data-link="vault">▣ ENTER THE VAULT</button>
+            <button class="q-wbtn g" id="qShareWin" type="button">⤴ SHARE RUN</button>
             <button class="q-wbtn" id="qReplay">↻ PLAY AGAIN</button>
           </div>
           <div class="q-fscore" id="qFscore"></div>

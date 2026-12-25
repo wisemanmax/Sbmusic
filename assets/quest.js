@@ -80,12 +80,17 @@
   let dlgQ = [], dlgT = 0, kills = 0, bossUp = false, mbUp = false, mbDead = false, combo = 0, comboT = 0, bestCombo = 0;
   let beatFlash = 0, zone = 0, checkpoint = 0, tripleT = 0, shieldOn = false, slowMo = 0;
   let cpScore = 0, cpKills = 0;   // score + kills banked when the last checkpoint was reached
-  /* persisted bests (best score / best combo across runs) */
+  let runT = 0, deaths = 0, stateAt = 0, safeX = 70;   // run clock (steps in play) · falls/deaths this run · when the current menu opened · last solid footing
+  const COIN_TOTAL = 27;
+  let coinIds = new Set();        // which coins this run has ever picked up (a checkpoint respawn doesn't count twice)
+  function fmtT(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function isTouch() { return !!(root && root.classList.contains('q-has-touch')); }
+  /* persisted bests (best score / best combo / fastest win across runs) */
   function loadBest() { try { return JSON.parse(localStorage.getItem('sb_quest_best')) || {}; } catch (_) { return {}; } }
   function saveBest() {
     try {
       const b = loadBest();
-      const nb = { score: Math.max(b.score || 0, score), combo: Math.max(b.combo || 0, bestCombo, combo), won: !!(b.won || win) };
+      const nb = { score: Math.max(b.score || 0, score), combo: Math.max(b.combo || 0, bestCombo, combo), won: !!(b.won || win), time: win ? Math.min(b.time || Infinity, runT / 60) : b.time };
       localStorage.setItem('sb_quest_best', JSON.stringify(nb));
     } catch (_) { }
   }
@@ -150,6 +155,14 @@
 
   function onKey(e, down) {
     const c = e.code; let game = true;
+    /* Space on a menu: it's the jump key, so it must neither toggle the site's music nor (when a
+       player is mashing jump as they go down) instantly skip the screen that just opened */
+    if (c === 'Space' && !live() && !focusElsewhere() && !onOwnButton()) {
+      e.preventDefault(); e.stopPropagation();
+      if (!down) K.jump = false;
+      if (down && performance.now() - stateAt > 700) { if (state === 'over') continueGame(); else if (state === 'title') startGame(); }
+      return;
+    }
     switch (c) {
       case 'ArrowLeft': case 'KeyA': K.l = down; break;
       case 'ArrowRight': case 'KeyD': K.r = down; break;
@@ -158,7 +171,7 @@
       case 'KeyK': if (down) { K.dash = true; K.dashEdge = true; } else K.dash = false; break;
       case 'KeyR': if (down) { K.rage = true; K.rageEdge = true; } else K.rage = false; break;
       case 'KeyP': if (down) togglePause(); break;
-      case 'Enter': case 'NumpadEnter': if (down && state !== 'play' && state !== 'paused' && !focusElsewhere()) { if (state === 'over') continueGame(); else startGame(); } game = false; break;
+      case 'Enter': case 'NumpadEnter': if (down && state !== 'play' && state !== 'paused' && !focusElsewhere() && !onOwnButton()) { if (state === 'over') continueGame(); else startGame(); } game = false; break;
       default: game = false;
     }
     // keep the site's space=pause etc. out of the cabinet — but only mid-run; on the menus
@@ -172,6 +185,11 @@
   function focusElsewhere() {
     const a = document.activeElement;
     return !!(a && a !== document.body && a !== document.documentElement && !(root && root.contains(a)));
+  }
+  /* …and on a focused button of our own (listen now / share / start over) it belongs to that button */
+  function onOwnButton() {
+    const a = document.activeElement;
+    return !!(a && a.tagName === 'BUTTON' && root && root.contains(a) && a.offsetParent);
   }
   function skipKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return true;
@@ -217,6 +235,28 @@
     el.addEventListener('contextmenu', e => e.preventDefault(), { signal: sig }); // kill the long-press menu
   }
 
+  /* the cross d-pad is ONE control: a thumb can roll ◄ → ► (or up into a diagonal jump) without
+     lifting. Each finger maps to directions by where it sits relative to the middle of the pad. */
+  function bindDpad(pad, jDown, jUp) {
+    const sig = inputAC.signal, keys = { l: q('qtL'), r: q('qtR'), u: q('qtU') };
+    let id = null, on = { l: false, r: false, u: false };
+    const apply = n => {
+      if ((n.l && !on.l) || (n.r && !on.r) || (n.u && !on.u)) vibe(8);
+      if (n.u !== on.u) (n.u ? jDown : jUp)();
+      K.l = n.l; K.r = n.r; on = n;
+      for (const k in keys) keys[k] && keys[k].classList.toggle('pressed', n[k]);
+    };
+    const read = e => {
+      const b = pad.getBoundingClientRect(), dx = (e.clientX - b.left) / b.width - 0.5, dy = (e.clientY - b.top) / b.height - 0.5;
+      apply({ l: dx < -0.14, r: dx > 0.14, u: dy < -0.17 });
+    };
+    const end = e => { if (e.pointerId !== id) return; id = null; apply({ l: false, r: false, u: false }); };
+    pad.addEventListener('pointerdown', e => { if (id !== null) return; e.preventDefault(); id = e.pointerId; try { pad.setPointerCapture(id); } catch (_) { } read(e); }, { signal: sig });
+    pad.addEventListener('pointermove', e => { if (e.pointerId === id) read(e); }, { signal: sig });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => pad.addEventListener(t, end, { signal: sig }));
+    pad.addEventListener('contextmenu', e => e.preventDefault(), { signal: sig });
+  }
+
   /* ===================== element refs (re-queried each mount) ===================== */
   let el = {};
   function q(id) { return root ? root.querySelector('#' + id) : null; }
@@ -226,13 +266,14 @@
   /* checkpoint respawn points (set as you pass each gate / arena threshold) */
   const CHECKPOINTS = [70, 1900, 3620, 4660];
   function reset(fromCheckpoint) {
-    if (!fromCheckpoint) { checkpoint = 0; score = 0; kills = 0; keysGot = 0; mbDead = false; bestCombo = 0; cpScore = 0; cpKills = 0; }
+    if (!fromCheckpoint) { checkpoint = 0; score = 0; kills = 0; keysGot = 0; mbDead = false; bestCombo = 0; cpScore = 0; cpKills = 0; runT = 0; deaths = 0; coinIds = new Set(); }
     else { score = cpScore; kills = cpKills; }   // the coins respawn below — so does the score they were worth
     player = {
       x: CHECKPOINTS[checkpoint], y: GY - 44, w: 22, h: 44, vx: 0, vy: 0, onGround: false, dir: 1,
       dashCD: 0, dashT: 0, dashHit: false, atkCD: 0, atkT: 0, inv: 0, bob: 0, walk: 0, squash: 1, land: 0, coyote: 0, jumpBuf: 0,
       airJumps: 1, blink: 0, trail: [], aura: 0,
     };
+    safeX = player.x;
     cam = { x: Math.max(0, player.x - W / 2) };
     enemies = []; coins = []; particles = []; blasts = []; notes = []; torches = []; fireflies = []; decals = []; floaters = []; pickups = [];
     boss = null; mb = null; theKey = null;
@@ -256,7 +297,7 @@
     for (let i = 0; i < 64; i++) { const x = Math.random() * LW; if (pits.some(p => x > p[0] - 20 && x < p[0] + p[1] + 20)) continue; decals.push({ x, y: GY, type: Math.random() < .42 ? 'mush' : 'rock', f: Math.random() * 6, s: 0.8 + Math.random() * 0.6 }); }
     // ZONE 1 — gentle intro
     spawn('mite', 440, GY); spawn('mite', 840, GY); spawn('bat', 1000, 96);
-    spawn('amp', 1180, GY); spawn('serpent', 1340, GY); spawn('bat', 1560, 86); spawn('mite', 1640, GY);
+    spawn('amp', 1236, GY); spawn('serpent', 1340, GY); spawn('bat', 1560, 86); spawn('mite', 1640, GY);
     // ZONE 2 — swamp pressure builds toward DJ STATIC
     spawn('mite', 1980, GY); spawn('serpent', 2120, GY); spawn('bat', 2300, 100); spawn('amp', 2420, GY);
     spawn('mite', 2520, GY); spawn('serpent', 2780, GY); spawn('bat', 2940, 92);
@@ -267,13 +308,13 @@
     [1340, 142], [1380, 142], [1540, 100], [1680, 190], [2030, 136], [2290, 100], [2440, 190],
     [2580, 144], [2760, 170], [2890, 138], [3080, 100], [3260, 190], [3700, 190], [3790, 140],
     [4000, 104], [4240, 140], [4400, 190], [4830, 132], [5080, 98], [5180, 190]];
-    spots.forEach((s, i) => coins.push({ x: s[0], y: s[1], got: false, shard: i % 6 === 0, bob: Math.random() * 6 }));
+    spots.forEach((s, i) => coins.push({ id: i, x: s[0], y: s[1], got: false, shard: i % 6 === 0, bob: Math.random() * 6 }));
     if (!fromCheckpoint) {
       queue('elder', 'VILLAGE ELDER', 'The 808 Emerald has gone silent...');
       queue('slime', 'SLIME BY', 'Who took it?');
       queue('elder', 'VILLAGE ELDER', 'The Red Serpent King. He locked Vena in Static Castle.');
       queue('vena', 'PRINCESS VENA', 'Slime... they need you.');
-      queue('quest', 'HOW TO FIGHT', 'STOMP beasts, fire the MIC BLAST [J], or DASH [K] through them.');
+      queue('quest', 'HOW TO FIGHT', isTouch() ? 'STOMP beasts, fire the MIC BLAST (B), or DASH (L) through them.' : 'STOMP beasts, fire the MIC BLAST [J], or DASH [K] through them.');
       queue('quest', 'QUEST', 'CLEAR THE PIT · DEFEAT DJ STATIC · DETHRONE THE KING');
     } else queue('quest', 'CHECKPOINT', 'Back on the beat — ' + ZONES[zone].name + '.');
   }
@@ -320,7 +361,9 @@
   function update(dt) {
     timeNow = performance.now();
     QA.sample(dt);
+    if (state === 'win') { winFx(); return; }
     if (state !== 'play') return;
+    runT++;
     if (hitStop > 0) { hitStop--; return; }     // micro freeze on big hits = punch
     if (slowMo > 0 && (slowMo-- % 2 === 0)) return;   // boss-death slow-mo: half speed
     const p = player, bs = QA.beatStrength();
@@ -401,10 +444,12 @@
         }
       }
     }
+    if (p.onGround && p.y + p.h === GY && plats.some(pl => pl.y === GY && p.x - 26 > pl.x && p.x + p.w + 26 < pl.x + pl.w)) safeX = p.x;
     if (p.y > WB + 60) {
       damage(1, true);
-      const fell = pits.find(q => p.x + p.w / 2 > q[0] - 24 && p.x + p.w / 2 < q[0] + q[1] + 24);
-      p.x = fell ? Math.max(20, fell[0] - 50) : Math.max(40, p.x - 90);
+      // back to the last solid footing. (It used to be worked out from where the fall ENDED, which on a
+      // tall phone screen can be well past the pit — landing players straight in it again, a heart a time.)
+      p.x = safeX;
       p.y = GY - 44; p.vy = 0; p.vx = 0;
     }
 
@@ -488,7 +533,7 @@
     for (const c of coins) {
       if (c.got) continue; c.bob += 0.1;
       if (hit(p, { x: c.x - 9, y: c.y - 9, w: 18, h: 18 })) {
-        c.got = true; score += c.shard ? 5 : 1;
+        c.got = true; coinIds.add(c.id); score += c.shard ? 5 : 1;
         if (c.shard && hp < maxHp) hp++; rage = Math.min(100, rage + (c.shard ? 9 : 3));
         burst(c.x, c.y, c.shard ? C.gold : C.slime, c.shard ? 14 : 8, 2.5, { glow: 1 });
         if (c.shard) floatText(c.x, c.y - 8, '+5', C.gold);
@@ -520,7 +565,7 @@
     if (theKey) {
       theKey.t += 0.09;
       if (hit(p, { x: theKey.x - 12, y: theKey.y - 12, w: 24, h: 24 })) {
-        theKey = null; keysGot = 1; shake = 7; vibe([12, 30, 12]);
+        theKey = null; keysGot = 1; cpScore += 25; shake = 7; vibe([12, 30, 12]);
         notes = notes.filter(n => n.kind !== 'guide');   // the key marker is done — don't leave it floating forever
         burst(p.x, p.y + 10, C.slime, 20, 3.5, { glow: 1 }); ring(p.x + p.w / 2, p.y + 10, C.slime, 22);
         floatText(p.x + p.w / 2, p.y - 8, 'SLIME KEY!', C.slime);
@@ -585,6 +630,13 @@
     if (dlgT > 0) { dlgT--; if (dlgT <= 0) el.dlg && el.dlg.classList.remove('show'); }
     pumpDlg();
     updateHUD(bs);
+  }
+
+  /* the second between the king falling and the win card: let the slime actually fly */
+  function winFx() {
+    for (const pt of particles) { pt.x += pt.vx; pt.y += pt.vy; pt.vy += pt.grav; pt.life--; if (pt.shape === 'ring') pt.r += 1.6; }
+    particles = particles.filter(pt => pt.life > 0);
+    if (shake > 0) shake *= 0.86; if (flash > 0) flash--;
   }
 
   /* shared boss-damage feedback: on-beat doubles, rage adds +1, crits flare gold.
@@ -815,7 +867,7 @@
 
     // post fx (full canvas → VH so they cover the whole responsive viewport)
     if (beatFlash > 0.02 && state === 'play') { ctx.fillStyle = (rageOn ? 'rgba(255,31,46,' : 'rgba(141,255,43,') + (beatFlash * 0.06) + ')'; ctx.fillRect(0, 0, W, VH); }
-    if (flash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (flash / 16) + ')'; ctx.fillRect(0, 0, W, VH); }
+    if (flash > 0 && !REDUCED) { ctx.fillStyle = 'rgba(255,255,255,' + (flash / 16) + ')'; ctx.fillRect(0, 0, W, VH); }
     if (rageOn) { ctx.fillStyle = 'rgba(255,31,46,0.07)'; ctx.fillRect(0, 0, W, VH); ctx.fillStyle = 'rgba(255,31,46,' + (0.05 + bs * 0.05) + ')'; ctx.fillRect(0, 0, W, 6); ctx.fillRect(0, VH - 6, W, 6); }
     drawBossBar();
     if (state === 'paused') drawPausedOverlay();
@@ -1529,7 +1581,15 @@
     // an at-a-glance controls card so help is always one keypress away mid-run
     ctx.fillStyle = C.toxic; ctx.font = 'bold 9px "Courier New",monospace';
     ctx.fillText('— HOW TO PLAY —', W / 2, py + 92);
-    const rows = [
+    const rows = isTouch() ? [
+      ['MOVE', '◄ ►  (slide your thumb)'],
+      ['JUMP', 'A / ▲  (hold = higher)'],
+      ['DOUBLE JUMP', 'tap jump again mid-air'],
+      ['STOMP', 'jump onto a beast — works on BOSSES'],
+      ['MIC BLAST', 'B'],
+      ['SLIME DASH', 'L  (damages bosses too)'],
+      ['RAGE MODE', 'RAGE  (when meter is full)'],
+    ] : [
       ['MOVE', 'A / D  ·  ← →'],
       ['JUMP', 'W / SPACE  (hold = higher)'],
       ['DOUBLE JUMP', 'press jump again mid-air'],
@@ -1547,7 +1607,7 @@
     }
     ctx.textAlign = 'center'; ctx.fillStyle = '#8fc680'; ctx.font = '9px "Courier New",monospace';
     ctx.fillText('jump ON the beat ✦ for a higher BEAT JUMP', W / 2, y + 6);
-    ctx.fillStyle = C.gold; ctx.fillText('press P  or  MENU  to resume', W / 2, y + 22);
+    ctx.fillStyle = C.gold; ctx.fillText(isTouch() ? 'tap  START  to resume' : 'press P to resume', W / 2, y + 22);
     ctx.textAlign = 'left';
   }
 
@@ -1578,6 +1638,8 @@
     updateObjective();
     if (el.hearts) { const hs = el.hearts.children; for (let i = 0; i < hs.length; i++) hs[i].className = 'q-heart' + (i < hp ? '' : ' empty'); }
     if (el.coins) el.coins.textContent = score;
+    if (el.time) { const s = fmtT(Math.floor(runT / 60)); if (el.time.textContent !== s) el.time.textContent = s; }
+    if (el.np) { let s = ''; try { s = QA.live() ? '♫ ' + window.SBPlayer.title() : '♫ press play for the beat'; } catch (_) { } if (el.np.textContent !== s) el.np.textContent = s; }
     if (el.keys) el.keys.textContent = keysGot;
     if (el.ragefill) el.ragefill.style.width = rage + '%';
     if (el.ragebl) el.ragebl.classList.toggle('rage-ready', rage >= 100);
@@ -1636,7 +1698,7 @@
      16.67ms steps (a small tolerance keeps 60Hz at exactly one step per frame despite jitter);
      a stalled tab drains at most 3 steps per frame and drops the rest. */
   const STEP = 1000 / 60, STEP_SLACK = 4, MAX_STEPS = 3;
-  let running = false, rafId = 0, lastFrame = 0, _drawnState = '', acc = 0;
+  let running = false, rafId = 0, lastFrame = 0, _drawnState = '', acc = 0, _winTs = 0;
   function loop(ts) {
     if (!running) return;
     if (!cv || !document.body.contains(cv)) { unmount(); return; }   // navigated away → self-clean
@@ -1648,12 +1710,13 @@
     /* the title / game-over / win screens sit behind a near-opaque overlay and pause is a
        static card — paint those once instead of re-rendering the whole animated world at
        60fps while the player sits on a menu (repaints on state change or resize) */
-    if (state === 'play') { draw(); _drawnState = ''; }
+    if (state === 'play' || (state === 'win' && ts - _winTs < 1100)) { draw(); _drawnState = ''; }
     else if (_drawnState !== state) { draw(); _drawnState = state; }
     rafId = requestAnimationFrame(loop);
   }
   function startGame(fromCheckpoint) {
-    QA.ensure(); QA.start();    // start the SB site track as the soundtrack (user gesture)
+    QA.ensure();
+    if (fromCheckpoint !== true && state === 'title') QA.start();    // START turns the soundtrack on; a retry respects a player who paused it
     reset(fromCheckpoint === true); state = 'play';
     K.jumpEdge = K.atkEdge = K.dashEdge = K.rageEdge = false;   // a key tapped on the menu must not fire on frame 1
     acc = 0; lastFrame = 0;
@@ -1663,24 +1726,50 @@
     buildHud(); updateHUD(0);
   }
   function continueGame() { startGame(true); }
+  function ev(name, meta) { try { window.SBSite && window.SBSite.track(name, meta); } catch (_) { } }
+  function rank() {
+    const t = runT / 60, pts = (deaths === 0 ? 2 : deaths < 3 ? 1 : 0) + (t < 180 ? 2 : t < 300 ? 1 : 0) + (coinIds.size >= 24 ? 2 : coinIds.size >= 15 ? 1 : 0);
+    return pts >= 5 ? ['S', 'SLIME GOD'] : pts >= 3 ? ['A', 'PURE VENOM'] : pts >= 2 ? ['B', 'SNAKE CHARMER'] : ['C', 'FRESH SLIME'];
+  }
+  async function shareRun() {
+    const url = location.origin + '/quest.html';
+    const text = state === 'win' ? 'i saved Slimeoria in ' + fmtT(runT / 60) + ' — rank ' + rank()[0] + ', ' + score + ' coins. your turn 🐍' : 'i got ' + score + ' slime coins before the serpents got me. beat that 🐍';
+    try {
+      if (navigator.share) await navigator.share({ title: 'SLIME, THEY NEED YOU!', text, url });
+      else { await navigator.clipboard.writeText(text + ' ' + url); window.SBSite && window.SBSite.toast('run copied — paste it anywhere ☑'); }
+      ev('share', { url: '/quest.html' });
+    } catch (e) { if (!e || e.name !== 'AbortError') window.SBSite && window.SBSite.toast(url); }
+  }
+  /* "NEW BEST" / how far off — read BEFORE saveBest() writes this run */
+  function bestLine(prev) {
+    if (score > (prev.score || 0)) return prev.score ? '★ NEW BEST — was ' + prev.score + ' ★' : '★ FIRST SCORE ON THE BOARD ★';
+    return (prev.score - score) ? (prev.score - score) + ' coins off your best (' + prev.score + ')' : 'tied with your best';
+  }
   function gameOver() {
+    const prev = loadBest(); deaths++; stateAt = performance.now();
     state = 'over'; rageOn = false; setPlayingChrome(false); saveBest();
     el.cabinet && el.cabinet.classList.remove('playing');
+    if (el.overbest) el.overbest.textContent = bestLine(prev);
+    if (el.fresh) el.fresh.style.display = checkpoint > 0 ? '' : 'none';
+    if (el.map) el.map.style.setProperty('--at', Math.min(100, Math.max(0, player.x / 5240 * 100)).toFixed(1) + '%');
     if (el.overscore) el.overscore.textContent = 'SLIME COINS: ' + score + '  ·  BEASTS FELLED: ' + kills + '  ·  BEST COMBO: x' + Math.max(bestCombo, combo);
     // continuing resumes from the last checkpoint with score + progress intact
     if (el.retrybtn) el.retrybtn.textContent = checkpoint > 0 ? '↻ CONTINUE — ' + ZONES[zoneAt(CHECKPOINTS[checkpoint])].name : '↻ TRY AGAIN';
     el.over && el.over.classList.remove('hidden');
   }
   function winGame() {
-    if (state === 'win') return; state = 'win'; win = true; rageOn = false; setPlayingChrome(false); el.cabinet && el.cabinet.classList.remove('playing');
+    if (state === 'win') return; const prev = loadBest(); state = 'win'; win = true; stateAt = performance.now(); _winTs = lastFrame; rageOn = false; setPlayingChrome(false); el.cabinet && el.cabinet.classList.remove('playing');
     saveBest();
     shake = 14; flash = 12; burst(boss.x + boss.w / 2, boss.y, C.slime, 48, 5, { glow: 1 });
-    if (el.fscore) el.fscore.textContent = 'SLIME COINS: ' + score + '  ·  BEST COMBO: x' + Math.max(bestCombo, combo) + '  ·  KINGDOM RESTORED';
+    if (el.fscore) el.fscore.textContent = 'SLIME COINS: ' + score + '  ·  BEST COMBO: x' + Math.max(bestCombo, combo) + '  ·  FOUND: ' + coinIds.size + '/' + COIN_TOTAL;
+    if (el.rank) { const r = rank(); el.rank.innerHTML = '<b>' + r[0] + '</b><span>' + r[1] + '<br>' + fmtT(runT / 60) + ' · ' + (deaths ? deaths + (deaths > 1 ? ' continues' : ' continue') : 'no continues') + '</span>'; }
+    if (el.winbest) { const t = runT / 60; el.winbest.textContent = !prev.time ? '★ FIRST CLEAR ★' : t < prev.time ? '★ FASTEST CLEAR — was ' + fmtT(prev.time) + ' ★' : 'fastest clear: ' + fmtT(prev.time); }
+    ev('quest_win', { s: Math.round(runT / 60), rank: rank()[0] });
     setTimeout(() => { if (state === 'win' && el.win) el.win.classList.remove('hidden'); }, 950);
   }
   function showBest() {
     if (!el.best) return; const b = loadBest();
-    el.best.textContent = b.score ? 'BEST RUN — COINS: ' + b.score + ' · COMBO: x' + (b.combo || 0) + (b.won ? ' · ★ KINGDOM SAVED' : '') : '';
+    el.best.textContent = b.score ? 'BEST RUN — COINS: ' + b.score + ' · COMBO: x' + (b.combo || 0) + (b.won ? ' · ★ KINGDOM SAVED' + (b.time ? ' IN ' + fmtT(b.time) : '') : '') : '';
   }
   function togglePause() {
     if (state === 'play') state = 'paused'; else if (state === 'paused') state = 'play';
@@ -1692,6 +1781,8 @@
     el.startbtn && (el.startbtn.onclick = () => startGame());
     el.retrybtn && (el.retrybtn.onclick = () => continueGame());
     el.replaybtn && (el.replaybtn.onclick = () => startGame());
+    el.fresh && (el.fresh.onclick = () => startGame());
+    ['qShareOver', 'qShareWin'].forEach(id => { const b = q(id); if (b) b.onclick = shareRun; });
     el.pausebtn && (el.pausebtn.onclick = togglePause);
     // win-screen links → real site pages (client-side router picks these up)
     root.querySelectorAll('.q-wbtn[data-link]').forEach(btn => {
@@ -1719,22 +1810,26 @@
       combo: q('qCombo'), dlg: q('qDlg'), dlgwho: q('qDlgwho'), dlgtxt: q('qDlgtxt'),
       title: q('qTitle'), over: q('qOver'), win: q('qWin'), fscore: q('qFscore'), overscore: q('qOverScore'),
       startbtn: q('qStart'), retrybtn: q('qRetry'), replaybtn: q('qReplay'), pausebtn: q('qPause'), best: q('qBest'),
+      time: q('qTime'), np: q('qNp'), rank: q('qRank'), winbest: q('qWinBest'), overbest: q('qOverBest'), fresh: q('qFresh'), map: q('qMap'), dpad: r.querySelector('.q-dpad'),
     };
     // reveal the touch control deck on coarse pointers (CSS keys off this class)
-    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) root.classList.add('q-has-touch');
+    // — a laptop that merely HAS a touchscreen keeps its keyboard tips until it's actually touched
+    let coarse = false; try { coarse = matchMedia('(pointer: coarse)').matches; } catch (_) { coarse = navigator.maxTouchPoints > 0; }
+    if (coarse) root.classList.add('q-has-touch');
     // tear down a prior mount's listeners/observer if mount() is re-entered without an
     // intervening unmount() (router re-entry) — otherwise the old AbortController + ResizeObserver leak.
     if (inputAC) { try { inputAC.abort(); } catch (_) { } }
     if (ro) { try { ro.disconnect(); } catch (_) { } ro = null; }
     bindInputs();
-    bindTouch(q('qtL'), () => K.l = true, () => K.l = false);
-    bindTouch(q('qtR'), () => K.r = true, () => K.r = false);
+    root.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !isTouch()) { root.classList.add('q-has-touch'); scheduleRelayout(); } }, { signal: inputAC.signal });
+    bindTouch(el.dpad ? null : q('qtL'), () => K.l = true, () => K.l = false);
+    bindTouch(el.dpad ? null : q('qtR'), () => K.r = true, () => K.r = false);
     /* ▲ and A both jump — ref-count the holds so releasing one finger doesn't cut the
        variable jump height while the other button is still physically held */
     _jumpHeld = 0;
     const jDown = () => { _jumpHeld++; K.jump = true; K.jumpEdge = true; };
     const jUp = () => { _jumpHeld = Math.max(0, _jumpHeld - 1); if (!_jumpHeld) K.jump = false; };
-    bindTouch(q('qtU'), jDown, jUp);  // d-pad up → jump
+    if (el.dpad) bindDpad(el.dpad, jDown, jUp); else bindTouch(q('qtU'), jDown, jUp);  // d-pad up → jump
     bindTouch(q('qtJ'), jDown, jUp);
     bindTouch(q('qtA'), () => { K.atk = true; K.atkEdge = true; }, () => K.atk = false);
     bindTouch(q('qtD'), () => { K.dash = true; K.dashEdge = true; }, () => K.dash = false);
@@ -1752,7 +1847,7 @@
     addEventListener('orientationchange', scheduleRelayout, { signal: inputAC.signal });
     relayout();
     // (re)start at the title screen
-    state = 'title'; win = false;
+    state = 'title'; win = false; stateAt = 0;
     el.cabinet && el.cabinet.classList.remove('playing');
     el.title && el.title.classList.remove('hidden');
     el.over && el.over.classList.add('hidden');
