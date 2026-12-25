@@ -130,7 +130,13 @@ window.addEventListener('load',()=>{setTimeout(hideLoader,400);
   try{if(!(navigator.connection&&navigator.connection.saveData))audio.preload='auto';}catch(_){}
   if(!/[?&]preview\b/.test(location.search)){ try{ensureCtx();}catch(_){} if(!_hadAudioState||_resumeWanted){try{armKick();}catch(_){}} }});
 setTimeout(hideLoader,2600); /* safety: never let the loader trap the page */
-(()=>{const el=document.getElementById('vcount');let n=parseInt(localStorage.getItem('sb_visits')||'0',10);if(!n||isNaN(n))n=690+Math.floor(Math.random()*9000);if(!sessionStorage.getItem('sb_counted')){n++;try{localStorage.setItem('sb_visits',n);sessionStorage.setItem('sb_counted','1');}catch(_){}}if(el)el.textContent=String(n).padStart(6,'0');})();
+/* how many times THIS visitor has pulled up — a real count, kept on their device (it used to be a random
+   number dressed up as a crowd). One per browser session. */
+(()=>{let n=0;try{localStorage.removeItem('sb_visits');n=parseInt(localStorage.getItem('sb_pulls')||'0',10)||0;
+    if(!sessionStorage.getItem('sb_counted')){n++;localStorage.setItem('sb_pulls',n);sessionStorage.setItem('sb_counted','1');}}catch(_){}
+  window.sbPulls=Math.max(1,n);showPulls();})();
+function showPulls(){const el=document.getElementById('vcount');if(!el)return;const n=window.sbPulls||1;
+  el.parentElement.firstChild.textContent=n>1?'you’ve pulled up ':'first time in the pit · ';el.textContent=n>1?'×'+n:'welcome ☠';}
 
 /* NAV */
 const nav=document.getElementById('nav');
@@ -334,7 +340,7 @@ const LOCAL_TRACKS=[
   {src:'assets/mp3 my time/7) High As It Gets .mp3',         title:'High As It Gets', dur:'1:32', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
   {src:'assets/mp3 my time/8)Blitz FT junad.mp3',            title:'Blitz (ft. Junad)', dur:'2:33', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
   {src:'assets/mp3 my time/9) BlackOut .mp3',                title:'BlackOut', dur:'2:08', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
-  {src:'assets/mp3 my time/10) Loosing Me .mp3',             title:'Loosing Me', dur:'2:10', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
+  {src:'assets/mp3 my time/10) Loosing Me .mp3',             title:'Losing Me', dur:'2:10', spotify:MYTIME_SPOTIFY, apple:SB_APPLE},
   {src:'assets/man-of-my-word.mp3',                          title:'Man Of My Word', dur:'2:15', preview:true},
 ];
 let trackIdx=0;
@@ -1731,7 +1737,7 @@ function notifyDrop(){gotoConnectJoin('☠ drop your email — first to know');}
    countdown hit zero, so a drop that slipped — or a date nobody updated — had the homepage
    claiming a track was out when it wasn't. "OUT NOW" now requires drop.released, an explicit
    switch in the admin; an expired countdown with the switch still off reads "dropping soon". */
-let dropDate=new Date('2026-07-04T00:00:00-04:00'),dropReleased=false;
+let dropDate=new Date(NaN),dropReleased=false;
 function tickCountdown(){const el=document.getElementById('cd');if(!el)return;
   if(dropReleased){el.innerHTML='<span class="cdlive">OUT NOW ☠</span>';return;}
   const d=dropDate-Date.now();
@@ -2470,7 +2476,7 @@ function sbInitPage(){
   const hm=document.getElementById('heroMono'); if(hm)hm.onclick=e=>slimeSplash(e.clientX,e.clientY);
   const cm=document.getElementById('contactMono'); if(cm)cm.onclick=e=>slimeSplash(e.clientX,e.clientY);
   wireMfilter(); wireMerchAlert(); wireVault(); wireTour(); wireShare(); initMerch(); wireMagnetic();
-  tickCountdown(); syncCountdownTimer();
+  tickCountdown(); syncCountdownTimer(); showPulls();
   refreshScrollMax();     // the swapped <main> changed the page height
   if(currentPage()==='lab.html') wireLab(); else applyNormalFx();   // lab = slowed+reverb, else normal
   loadContent();          // apply CMS defaults + fetch published content for this page

@@ -603,6 +603,8 @@ function fieldRow(key,path){
   if(label){ const l=elt('label','flbl'); l.appendChild(elt('span',null,label)); row.appendChild(l); }
   row.appendChild(buildControl(key,value,path,m));
   if(key!==null && m.hint) row.appendChild(elt('div','fhint',m.hint));
+  if(tkeyOf(path)==='drop.dropDate'&&value&&Date.parse(value)<Date.now()&&!(model.drop&&model.drop.released)){
+    const w=elt('div','fhint','⚠ This date has passed, so visitors see “dropping soon”. Set the next date, or tick “Released” if it’s out.'); w.style.color='#ffd166'; row.appendChild(w); }
   return row;
 }
 

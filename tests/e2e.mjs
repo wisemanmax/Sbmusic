@@ -230,11 +230,11 @@ try {
     const errs = []; page.on('pageerror', e => errs.push(e.message));
     // Intercept the sign-up POST so the test never depends on (or pollutes) the real
     // Supabase backend. `mode` lets each sub-test pick the response sbSubscribe should see.
-    let mode = 'offline';
-    await page.route('**/rest/v1/subscribers**', route => {
+    let mode = 'offline', direct = 0;
+    page.on('request', r => { if (/\/rest\/v1\/subscribers/.test(r.url())) direct++; });
+    await page.route('**/rest/v1/rpc/subscribe', route => {
       if (mode === 'offline') return route.abort();            // network failure → fetch throws
-      if (mode === 'ok') return route.fulfill({ status: 201, body: '' });
-      if (mode === 'dup') return route.fulfill({ status: 409, body: '' });
+      if (mode === 'ok') return route.fulfill({ status: 204, body: '' });   // new or already listed: the database answers the same
       return route.fulfill({ status: 500, body: 'err' });
     });
     await page.goto(base + '/connect.html', { waitUntil: 'load' });
@@ -260,17 +260,18 @@ try {
     await page.click('#join button');
     await page.waitForTimeout(1500);
     const ok = await page.evaluate(() => ({ pending: JSON.parse(localStorage.getItem('sb_pending')||'null'), note: joinnote.textContent }));
-    check('success (201) → not queued, queue flushed', (!ok.pending || ok.pending.length===0) && /you in/i.test(ok.note));
+    check('success → not queued, queue flushed', (!ok.pending || ok.pending.length===0) && /you in/i.test(ok.note));
 
-    // A duplicate (409) means the address is already subscribed — treated as success, not re-queued.
-    mode = 'dup';
+    // Joining again with the same address reads exactly like the first time — nothing tells a
+    // stranger it was already there — and nothing is queued.
     await page.check('#gconsent');
-    await page.fill('#gemail', 'fan3@example.com');
+    await page.fill('#gemail', 'fan2@example.com');
     await page.click('#join button');
     await page.waitForTimeout(800);
     const dup = await page.evaluate(() => ({ pending: JSON.parse(localStorage.getItem('sb_pending')||'null'), note: joinnote.textContent }));
-    check('duplicate (409) → treated as success, not queued', (!dup.pending || dup.pending.length===0) && /you in/i.test(dup.note));
+    check('same address again → same answer, not queued', (!dup.pending || dup.pending.length===0) && /you in/i.test(dup.note));
 
+    check('sign-ups never touch the table directly', direct === 0, 'direct=' + direct);
     check('connect: no JS errors', errs.length === 0, errs.join(' | '));
     await page.close();
   }
@@ -479,7 +480,7 @@ try {
   group('join popup: explicit opt-in required (same gate as the page forms)');
   {
     const page = await ctx.newPage();
-    await page.route('**/rest/v1/subscribers**', r => r.fulfill({ status: 201, body: '' }));
+    await page.route('**/rest/v1/rpc/subscribe', r => r.fulfill({ status: 204, body: '' }));
     await page.goto(base + '/index.html', { waitUntil: 'load' });
     await page.waitForTimeout(600);
     await page.evaluate(() => { localStorage.removeItem('sb_joined'); openJoinPopup(); });   // the flag is shared with the join-form test above

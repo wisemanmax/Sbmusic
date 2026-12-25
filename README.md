@@ -70,7 +70,7 @@ and publish live.
   rage toggle), no grey tap-flash, 16px inputs so iOS doesn't zoom on focus, toasts that
   clear the bottom player, and lighter backdrop blur for smooth scrolling on phones.
 - **Extras** — active-page nav, back-to-top, share button (Web Share API + clipboard
-  fallback), keyboard-shortcut help (`?`), per-session visitor counter, and a
+  fallback), keyboard-shortcut help (`?`), a count of your own visits, and a
   `type "slime"` easter egg.
 - **Accessibility** — skip link, focus outlines, ARIA labels, a `<noscript>` fallback
   nav, and full `prefers-reduced-motion` support.
@@ -179,7 +179,7 @@ admin at `admin.html`.
   **server-side** (stored in a locked-down `admin_config` table, never shipped to the browser).
   Actions: `login`, `save`, `upload` (→ public `media` bucket), `list_subs`, `analytics`, `set_password`.
 - **Sign-ups** (`join the slime`) are written to a `subscribers` table via the publishable key —
-  RLS allows anonymous **insert only** (no public read), and the admin reads the list through the
+  through a `subscribe()` database function that answers the same for new and existing addresses (no public read), and the admin reads the list through the
   edge function with the service-role key. localStorage stays as an offline fallback.
 - **Analytics** are written to an `analytics_events` table via the publishable key — like sign-ups,
   RLS allows anonymous **insert only** (no public read). The admin reads *aggregates* (never raw
